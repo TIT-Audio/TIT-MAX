@@ -5,24 +5,26 @@ static const juce::Colour kPink (0xffff2fb0), kBlue (0xff3aa0ff);
 
 TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
-    laf.setColour (juce::Slider::rotarySliderFillColourId, kPink);
-    laf.setColour (juce::Slider::thumbColourId, juce::Colours::white);
     laf.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
-    laf.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    laf.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xdd0c0c10));
+    laf.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0x66ffffff));
     laf.setColour (juce::ToggleButton::textColourId, juce::Colours::white);
     laf.setColour (juce::ToggleButton::tickColourId, kPink);
-    laf.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xcc000000));
-    laf.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0x55ffffff));
-    laf.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff3a3a46));
+    laf.setColour (juce::ToggleButton::tickDisabledColourId, juce::Colour (0xff888890));
     laf.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xdd101014)); laf.setColour (juce::ComboBox::textColourId, juce::Colours::white);
-    laf.setColour (juce::ComboBox::outlineColourId, juce::Colour (0x66ffffff)); laf.setColour (juce::ComboBox::arrowColourId, kPink);
+    laf.setColour (juce::ComboBox::outlineColourId, juce::Colour (0x88ffffff)); laf.setColour (juce::ComboBox::arrowColourId, kPink);
     laf.setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xf0101014)); laf.setColour (juce::PopupMenu::textColourId, juce::Colours::white);
+    laf.setColour (juce::PopupMenu::highlightedBackgroundColourId, kPink.withAlpha (0.6f));
+    laf.setColour (juce::TextButton::buttonColourId, juce::Colour (0xcc101014)); laf.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     setLookAndFeel (&laf);
-    setResizable (true, true); setResizeLimits (760, 460, 1500, 900); setSize (900, 560);
-    addKnob (gain, "gain", "GAIN", " dB", 1); addKnob (ceil, "ceiling", "CEILING", " dB", 2);
-    addKnob (look, "look", "LOOKAHEAD", " ms", 2); addKnob (attack, "attack", "ATTACK", " ms", 2);
-    addKnob (release, "release", "RELEASE", " ms", 0); addKnob (upward, "upward", "UPWARD", " dB", 1);
-    for (auto* c : { &style, &os }) { addAndMakeVisible (*c); }
+    setResizable (true, true); setResizeLimits (760, 480, 1500, 900); setSize (900, 580);
+    addKnob (gain, "gain", "GAIN", " dB", 1, "GAIN: sube el nivel que entra al limitador. Cuanto mas subes, mas limita y mas fuerte suena.");
+    addKnob (ceil, "ceiling", "CEILING", " dB", 2, "CEILING: nivel maximo de salida. Ningun pico pasa de aqui (se suele dejar en -0.1 o -1 dB).");
+    addKnob (upward, "upward", "UPWARD", " dB", 1, "UPWARD: ademas de limitar los picos, sube las partes flojas. Da mas cuerpo sin subir los picos.");
+    addKnob (look, "look", "LOOKAHEAD", " ms", 2, "LOOKAHEAD: el limitador mira hacia delante. Mas tiempo = mas suave y transparente, pero mas latencia.");
+    addKnob (attack, "attack", "ATTACK", " ms", 2, "ATTACK: lo rapido que baja el nivel cuando llega un pico. 0 = lo mas rapido posible.");
+    addKnob (release, "release", "RELEASE", " ms", 0, "RELEASE: lo rapido que el nivel vuelve a subir tras un pico. Corto = mas fuerte; largo = mas natural.");
+    for (auto* c : { &style, &os }) addAndMakeVisible (*c);
     for (auto* l : { &lStyle, &lOs }) { l->setJustificationType (juce::Justification::centredLeft); l->setColour (juce::Label::textColourId, juce::Colours::white); l->setFont (juce::FontOptions (12.f, juce::Font::bold)); addAndMakeVisible (*l); }
     lStyle.setText ("STYLE", juce::dontSendNotification); lOs.setText ("OVERSAMPLING", juce::dontSendNotification);
     style.addItemList ({ "Clear", "Snap", "Flow", "Versatile", "Heavy", "Current" }, 1);
@@ -34,19 +36,37 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     tpA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "tp", tp);
     unityA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "unity", unity);
     deltaA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "delta", delta);
+    hints.push_back ({ &style, "STYLE: el caracter del limitador. Clear = transparente, Snap = con pegada, Flow = dinamico, Versatile = para todo, Heavy = agresivo, Current = moderno." });
+    hints.push_back ({ &os, "OVERSAMPLING: mas sobremuestreo detecta mejor los picos entre muestras, pero gasta mas CPU." });
+    hints.push_back ({ &autoRel, "AUTO RELEASE: el release se adapta solo a la musica. Si lo activas, el knob RELEASE no hace falta." });
+    hints.push_back ({ &tp, "TRUE PEAK: vigila tambien los picos que aparecen al convertir a analogico o a MP3, para que no pasen del ceiling." });
+    hints.push_back ({ &unity, "1:1: compensa la ganancia para que oigas el limitador al mismo volumen que la entrada y compares justo." });
+    hints.push_back ({ &delta, "DELTA: escuchas solo lo que el limitador esta quitando. Util para ver si destroza algo." });
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
+    hints.push_back ({ &settings, "AJUSTES: fondo, true peak por defecto al abrir una instancia nueva." });
+    addMouseListener (this, true);
     loadBackground(); startTimerHz (30);
 }
 
-void TitMaxEditor::addKnob (Knob& k, const char* id, const char* text, const char* suffix, int dec)
+void TitMaxEditor::setHint (juce::Component* c)
+{
+    juce::String t;
+    for (; c != nullptr && c != this && t.isEmpty(); c = c->getParentComponent())
+        for (auto& h : hints) if (h.first == c) { t = h.second; break; }
+    if (t != hintText) { hintText = t; repaint (hintArea); }
+}
+
+void TitMaxEditor::addKnob (Knob& k, const char* id, const char* text, const char* suffix, int dec, const char* hint)
 {
     k.s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    k.s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 18);
+    k.s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 86, 20);
     k.s.setTextValueSuffix (suffix); k.s.setNumDecimalPlacesToDisplay (dec);
+    k.s.setDoubleClickReturnValue (true, proc.apvts.getParameter (id)->convertFrom0to1 (proc.apvts.getParameter (id)->getDefaultValue()));
     k.l.setText (text, juce::dontSendNotification); k.l.setJustificationType (juce::Justification::centred);
     k.l.setColour (juce::Label::textColourId, juce::Colours::white); k.l.setFont (juce::FontOptions (14.f, juce::Font::bold));
     addAndMakeVisible (k.s); addAndMakeVisible (k.l);
     k.a = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k.s);
+    hints.push_back ({ &k.s, hint }); hints.push_back ({ &k.l, hint });
 }
 
 void TitMaxEditor::loadBackground()
@@ -73,61 +93,80 @@ void TitMaxEditor::showSettings()
     });
 }
 
+void TitMaxEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name)
+{
+    g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.f, juce::Font::bold));
+    g.drawText (name, r.removeFromBottom (18), juce::Justification::centred);
+    g.setFont (juce::FontOptions (11.f)); g.setColour (juce::Colours::white.withAlpha (0.9f));
+    g.drawText (v > -99.f || gr ? juce::String (gr ? -v : v, 1) : "-inf", r.removeFromTop (16), juce::Justification::centred);
+    auto bar = r.withSizeKeepingCentre (26, r.getHeight()).translated (10, 0).reduced (0, 2);
+    g.setColour (juce::Colour (0xff0b0b10)); g.fillRoundedRectangle (bar.toFloat(), 4.f);
+    const float lo = gr ? 0.f : -40.f, hi = gr ? 24.f : 0.f;
+    const float f = juce::jlimit (0.f, 1.f, ((gr ? v : juce::jlimit (lo, hi, v)) - lo) / (hi - lo));
+    const int hh = (int) ((bar.getHeight() - 2) * f);
+    g.setColour (c);
+    if (gr) g.fillRoundedRectangle ((float) bar.getX() + 1, (float) bar.getY() + 1, (float) bar.getWidth() - 2, (float) hh, 3.f);
+    else    g.fillRoundedRectangle ((float) bar.getX() + 1, (float) bar.getBottom() - 1 - hh, (float) bar.getWidth() - 2, (float) hh, 3.f);
+    g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (bar.toFloat().reduced (0.5f), 4.f, 1.f);
+    // escala
+    g.setFont (juce::FontOptions (10.f));
+    const float marks[] = { 0.f, -6.f, -12.f, -24.f, -40.f }, gmarks[] = { 0.f, 3.f, 6.f, 12.f, 24.f };
+    for (int i = 0; i < 5; ++i)
+    {
+        const float m = gr ? gmarks[i] : marks[i]; const float t = (m - lo) / (hi - lo);
+        const float y = gr ? (float) bar.getY() + 1 + t * (bar.getHeight() - 2) : (float) bar.getBottom() - 1 - t * (bar.getHeight() - 2);
+        g.setColour (juce::Colour (0x44ffffff)); g.drawHorizontalLine ((int) y, (float) bar.getX(), (float) bar.getRight());
+        g.setColour (juce::Colours::white.withAlpha (0.75f)); g.drawText (juce::String ((int) m), bar.getX() - 28, (int) y - 6, 25, 12, juce::Justification::right);
+    }
+}
+
 void TitMaxEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colours::black);
-    if (bg.isValid())
-    {   // "cubrir": recorta el centro de la imagen para llenar la ventana
-        const float ar = (float) getWidth() / (float) getHeight(), iar = (float) bg.getWidth() / (float) bg.getHeight();
-        juce::Rectangle<float> src (0, 0, (float) bg.getWidth(), (float) bg.getHeight());
-        if (ar > iar) { const float h = bg.getWidth() / ar; src = { 0.f, (bg.getHeight() - h) * 0.5f, (float) bg.getWidth(), h }; }
-        else { const float w = bg.getHeight() * ar; src = { (bg.getWidth() - w) * 0.5f, 0.f, w, (float) bg.getHeight() }; }
-        g.drawImage (bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit | juce::RectanglePlacement::doNotResize);
-        juce::ignoreUnused (src);
-    }
-    auto box = [&] (juce::Rectangle<int> r) { g.setColour (juce::Colour (0xb3000000)); g.fillRoundedRectangle (r.toFloat(), 8.f); g.setColour (juce::Colour (0x44ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 8.f, 1.f); };
-    box (panelTop); box (panelMid); box (panelBot); box (meterArea.expanded (6));
-    auto draw = [&] (juce::Rectangle<int> r, float db, juce::Colour c, bool gr, const char* name)
+    if (bg.isValid()) g.drawImage (bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit | juce::RectanglePlacement::doNotResize);
+    g.setColour (juce::Colour (0x33000000)); g.fillAll();
+    auto box = [&] (juce::Rectangle<int> r, const char* title)
     {
-        g.setColour (juce::Colours::white.withAlpha (0.8f)); g.setFont (12.f); g.drawText (name, r.removeFromBottom (16), juce::Justification::centred);
-        g.setColour (juce::Colour (0x44ffffff)); g.drawRect (r);
-        const float lo = -40.f, hi = 0.f; float f = juce::jlimit (0.f, 1.f, (juce::jlimit (lo, hi, gr ? -db : db) - lo) / (hi - lo));
-        if (gr) { f = juce::jlimit (0.f, 1.f, db / 24.f); g.setColour (c); g.fillRect (r.getX() + 1, r.getY() + 1, r.getWidth() - 2, (int) ((r.getHeight() - 2) * f)); }
-        else { g.setColour (c); const int h = (int) ((r.getHeight() - 2) * f); g.fillRect (r.getX() + 1, r.getBottom() - 1 - h, r.getWidth() - 2, h); }
+        g.setColour (juce::Colour (0xc4000000)); g.fillRoundedRectangle (r.toFloat(), 10.f);
+        g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f);
+        if (title[0] != 0) { g.setColour (kPink); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (title, r.getX() + 14, r.getY() + 6, r.getWidth() - 28, 16, juce::Justification::centredLeft); }
     };
+    box (headerArea, ""); box (panelLevel, "LEVEL"); box (panelTime, "TIMING"); box (panelChar, "CHARACTER"); box (meterArea, "METERS"); box (hintArea, "");
+    g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (24.f, juce::Font::bold)); g.drawText ("TIT MAX", headerArea.getX() + 16, headerArea.getY(), 160, headerArea.getHeight(), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("True peak limiter", headerArea.getX() + 130, headerArea.getY() + 4, 220, headerArea.getHeight(), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::white.withAlpha (hintText.isEmpty() ? 0.55f : 0.95f)); g.setFont (juce::FontOptions (13.f));
+    g.drawFittedText (hintText.isEmpty() ? juce::String ("Pasa el raton por un control para ver que hace.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
     smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grDb.load(), smGr - 0.8f);
-    auto m = meterArea.reduced (4); const int w = m.getWidth() / 3;
-    draw (m.removeFromLeft (w).reduced (8, 0), smIn, kBlue, false, "IN");
-    draw (m.removeFromLeft (w).reduced (8, 0), smGr, kPink, true, "GR");
-    draw (m.reduced (8, 0), smOut, juce::Colours::white, false, "OUT");
+    auto m = meterArea.reduced (8, 4); m.removeFromTop (18); const int w = m.getWidth() / 3;
+    drawMeter (g, m.removeFromLeft (w), smIn, false, kBlue, "IN");
+    drawMeter (g, m.removeFromLeft (w), smGr, true, kPink, "GR");
+    drawMeter (g, m, smOut, false, juce::Colours::white, "OUT");
 }
 
 void TitMaxEditor::resized()
 {
     auto r = getLocalBounds().reduced (14);
-    settings.setBounds (r.removeFromTop (24).removeFromRight (36));
-    meterArea = r.removeFromRight (190).reduced (4, 10);
-    r.removeFromRight (10);
-    panelBot = r.removeFromBottom (74); r.removeFromBottom (8);
-    panelTop = r.removeFromTop (r.getHeight() / 2 - 4); r.removeFromTop (8); panelMid = r;
-    auto row = [] (juce::Rectangle<int> a, std::initializer_list<Knob*> ks, int extraBottom = 0)
+    headerArea = r.removeFromTop (44); r.removeFromTop (8);
+    settings.setBounds (headerArea.removeFromRight (50).reduced (6, 8)); headerArea.setWidth (getWidth() - 28);
+    hintArea = r.removeFromBottom (36); r.removeFromBottom (8);
+    meterArea = r.removeFromRight (190); r.removeFromRight (10);
+    panelChar = r.removeFromBottom (96); r.removeFromBottom (8);
+    panelLevel = r.removeFromTop ((r.getHeight() - 8) / 2); r.removeFromTop (8); panelTime = r;
+    auto cols = [] (juce::Rectangle<int> panel, std::initializer_list<Knob*> ks, Knob* autoKnob, juce::ToggleButton* autoBtn)
     {
-        a = a.reduced (8, 6); const int w = a.getWidth() / (int) ks.size();
-        for (auto* k : ks) { auto c = a.removeFromLeft (w); k->l.setBounds (c.removeFromTop (20)); c.removeFromBottom (extraBottom); k->s.setBounds (c); }
-    };
-    row (panelTop, { &gain, &ceil, &upward });
-    {   // fila central: LOOKAHEAD / ATTACK / RELEASE (con la casilla "Auto release" debajo del knob de release)
-        auto a2 = panelMid.reduced (8, 6); const int w3 = a2.getWidth() / 3;
-        for (Knob* k : { &look, &attack, &release })
+        auto a = panel.reduced (10, 6).withTrimmedTop (18); const int w = a.getWidth() / (int) ks.size();
+        for (auto* k : ks)
         {
-            auto col = a2.removeFromLeft (w3); k->l.setBounds (col.removeFromTop (20));
-            if (k == &release) { autoRel.setBounds (col.removeFromBottom (24).withSizeKeepingCentre (w3 - 10, 24)); }
-            k->s.setBounds (col);
+            auto c = a.removeFromLeft (w); k->l.setBounds (c.removeFromTop (20));
+            if (k == autoKnob && autoBtn != nullptr) autoBtn->setBounds (c.removeFromBottom (26).withSizeKeepingCentre (juce::jmin (c.getWidth(), 140), 24));
+            k->s.setBounds (c);
         }
-    }
-    auto b = panelBot.reduced (12, 8); const int w = b.getWidth() / 5;
-    auto s1 = b.removeFromLeft (w + 20); lStyle.setBounds (s1.removeFromTop (16)); style.setBounds (s1.reduced (0, 2));
-    b.removeFromLeft (8); auto s2 = b.removeFromLeft (w); lOs.setBounds (s2.removeFromTop (16)); os.setBounds (s2.reduced (0, 2));
-    b.removeFromLeft (12);
-    tp.setBounds (b.removeFromLeft (w - 10).withSizeKeepingCentre (w - 10, 28)); unity.setBounds (b.removeFromLeft (w / 2 + 10).withSizeKeepingCentre (w / 2, 28)); delta.setBounds (b.withSizeKeepingCentre (w / 2 + 10, 28));
+    };
+    cols (panelLevel, { &gain, &ceil, &upward }, nullptr, nullptr);
+    cols (panelTime, { &look, &attack, &release }, &release, &autoRel);
+    auto b = panelChar.reduced (14, 8).withTrimmedTop (20);
+    auto s1 = b.removeFromLeft (190); lStyle.setBounds (s1.removeFromTop (16)); style.setBounds (s1.removeFromTop (30).reduced (0, 2));
+    b.removeFromLeft (14); auto s2 = b.removeFromLeft (140); lOs.setBounds (s2.removeFromTop (16)); os.setBounds (s2.removeFromTop (30).reduced (0, 2));
+    b.removeFromLeft (20); const int tw = b.getWidth() / 3;
+    tp.setBounds (b.removeFromLeft (tw).withSizeKeepingCentre (tw - 4, 28)); unity.setBounds (b.removeFromLeft (tw).withSizeKeepingCentre (tw - 4, 28)); delta.setBounds (b.withSizeKeepingCentre (tw - 4, 28));
 }
