@@ -11,13 +11,13 @@ namespace titmax {
 enum Style { Transparent=0, Punchy, Dynamic, Allround, Aggressive, Modern, NumStyles };
 
 // Release medido (2 etapas exponenciales en dB): w = peso de la etapa rapida, ms
-struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; };
+struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; float hold=0.f; };
 static const StyleDef kStyles[NumStyles] = {
     /*Transparent*/ {0.70f,  50.f, 243.f, 0.16f, 60.f},
     /*Punchy*/      {0.65f,  49.f, 668.f, 0.16f, 60.f},
     /*Dynamic*/     {0.73f,   1.f,  85.f, 0.16f, 20.f},
     /*Allround*/    {0.50f, 300.f, 500.f, 0.16f, 60.f},
-    /*Aggressive*/  {1.00f,  0.25f, 0.25f, 0.16f, 0.25f},
+    /*Aggressive*/  {1.00f,  0.25f, 0.25f, 0.16f, 0.25f, 30.f},  // hold adaptativo (max 30 ms): los graves no se modulan
     /*Modern*/      {0.02f,  46.f, 433.f, 0.16f, 84.f},
 };
 
@@ -33,6 +33,7 @@ struct Params {
     bool  delta = false;       // solo lo que quita el limitador
     bool  link = true;         // canales vinculados (true) o independientes
     int   dither = 0;          // 0 off, 1 = 16 bit, 2 = 24 bit
+    float holdMs = 0.f;        // mantiene la ganancia tras un pico (evita modular los graves)
     float cw=-1, ctf=0, cts=0, cas=0; // solo pruebas: sustituye la definicion del estilo
 };
 
@@ -96,12 +97,14 @@ public:
         wFast = s.w;
         kAs = 1.f-std::exp(-1.f/(float)(std::max(0.05f,s.atkSlow*scale)*0.001*fs));
         kAtk = p.attackMs>0 ? std::exp(-1.f/(float)(p.attackMs*0.001*fs)) : 0.f;
+        minGap = std::max(4,(int)std::lround(0.0003*fs));
+        holdN = (int)std::lround((p.holdMs>0.f ? p.holdMs : (p.cw<0 ? s.hold : 0.f))*0.001*fs);
         gIn = std::pow(10.f,p.gainDb/20.f); ceil = std::pow(10.f,p.ceilingDb/20.f);
     }
     int latency() const { return total; }
     void reset(){
         for(auto& d:delay) std::fill(d.begin(),d.end(),0.f); std::fill(tbuf.begin(),tbuf.end(),1.f); std::fill(gbuf.begin(),gbuf.end(),1.f); std::fill(maHist.begin(),maHist.end(),1.f);
-        wp=0; tw=0; gw=0; mh=0; rf=rs=0.f; slow=0.f; ma=1.f; envUp=0.f; upG=0.f; grLast=0.f;
+        wp=0; tw=0; gw=0; mh=0; holdC=0; sinceEv=sinceStart=gap1=gap2=0; rf=rs=0.f; slow=0.f; ma=1.f; envUp=0.f; upG=0.f; grLast=0.f;
         for(auto& t:tps) t.prepare(t.N);
     }
     float lastGainReductionDb() const { return grLast; }
@@ -133,7 +136,17 @@ public:
             float aDb = 20.f*std::log10(std::max(a,1e-6f));
             // 5/6) release de dos etapas en dB, siempre <= aDb (el pico nunca pasa)
             float cap = aDb;
-            rf = std::min(cap, rf + (0.f-rf)*kF);
+            // hold adaptativo: si los picos se repiten con un intervalo regular (graves/tonos), la ganancia se mantiene
+            // entre ellos en vez de modularse; con musica irregular el release es el normal (instantaneo)
+            ++sinceEv; ++sinceStart;
+            if (holdN > 0 && cap < -0.3f && cap <= rf + 0.4f) {
+                if (sinceEv > minGap) { gap2 = gap1; gap1 = sinceStart; sinceStart = 0; }
+                sinceEv = 0;
+                const bool regular = gap2 > 0 && std::abs(gap1-gap2) <= 0.3f*(float)gap2 && gap1 < holdN;
+                holdC = regular ? (int)(1.3f*(float)gap1) + 1 : 0;
+            }
+            if (holdC > 0) { --holdC; rf = std::min(cap, rf); }
+            else rf = std::min(cap, rf + (0.f-rf)*kF);
             // etapa lenta: baja con su propio ataque (los golpes cortos no la hunden), sube con su release
             if (cap < rs) rs = rs + (cap-rs)*kAs; else rs = std::min(0.f, rs + (0.f-rs)*kS);
             float gDb = std::min(cap, wFast*rf + (1.f-wFast)*rs);
@@ -164,7 +177,7 @@ private:
     }
     Params p; double fs=48000; int nch=2, look=8, maxLook=240, total=8, wp=0, tw=0, mh=0, gw=0;
     std::vector<TruePeak> tps; std::vector<std::vector<float>> delay; std::vector<float> tbuf,mbuf,maHist,gbuf;
-    float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
+    int holdN=0, holdC=0, sinceEv=0, sinceStart=0, gap1=0, gap2=0, minGap=48; float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
 };
 
 
