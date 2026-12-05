@@ -44,6 +44,8 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     hints.push_back ({ &delta, "DELTA: escuchas solo lo que el limitador esta quitando. Util para ver si destroza algo." });
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
     hints.push_back ({ &settings, "AJUSTES: fondo, true peak por defecto al abrir una instancia nueva." });
+    hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
+    addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
     loadBackground(); startTimerHz (30);
 }
@@ -150,6 +152,7 @@ void TitMaxEditor::resized()
     settings.setBounds (headerArea.removeFromRight (50).reduced (6, 8)); headerArea.setWidth (getWidth() - 28);
     hintArea = r.removeFromBottom (36); r.removeFromBottom (8);
     meterArea = r.removeFromRight (190); r.removeFromRight (10);
+    meterHit.setBounds (meterArea);
     panelChar = r.removeFromBottom (96); r.removeFromBottom (8);
     panelLevel = r.removeFromTop ((r.getHeight() - 8) / 2); r.removeFromTop (8); panelTime = r;
     auto cols = [] (juce::Rectangle<int> panel, std::initializer_list<Knob*> ks, Knob* autoKnob, juce::ToggleButton* autoBtn)

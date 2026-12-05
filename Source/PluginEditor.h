@@ -31,6 +31,27 @@ public:
     void resized() override;
     void mouseMove (const juce::MouseEvent& e) override { setHint (e.originalComponent); }
     void mouseExit (const juce::MouseEvent&) override { setHint (nullptr); }
+    // arrastrar sobre los medidores: sube/baja threshold y ceiling a la vez (misma cantidad de limitacion)
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        linkDrag = e.originalComponent == &meterHit; if (! linkDrag) return;
+        for (auto* id : { "gain", "ceiling" }) if (auto* p = proc.apvts.getParameter (id)) p->beginChangeGesture();
+        g0 = proc.apvts.getRawParameterValue ("gain")->load(); c0 = proc.apvts.getRawParameterValue ("ceiling")->load();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! linkDrag) return;
+        const float d = (float) (-e.getDistanceFromDragStartY()) * (e.mods.isShiftDown() ? 0.01f : 0.05f);   // arriba = sube ambos
+        auto setV = [this] (const char* id, float v) { if (auto* p = proc.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        setV ("gain", juce::jlimit (0.f, 30.f, g0 - d)); setV ("ceiling", juce::jlimit (-30.f, 0.f, c0 + d));
+    }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (! linkDrag) return; linkDrag = false;
+        for (auto* id : { "gain", "ceiling" }) if (auto* p = proc.apvts.getParameter (id)) p->endChangeGesture();
+    }
+    juce::Component meterHit;   // zona transparente sobre los medidores
+    bool linkDrag = false; float g0 = 0.f, c0 = 0.f;
 private:
     void timerCallback() override { repaint (meterArea.expanded (8)); }
     void loadBackground();
