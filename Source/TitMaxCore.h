@@ -46,15 +46,14 @@ public:
             double x = k - (double)p/N; double s = (std::abs(x)<1e-9)?1.0:std::sin(3.14159265358979323846*x)/(3.14159265358979323846*x);
             double T=taps+1; double wv = 0.42+0.5*std::cos(3.14159265358979323846*x/T)+0.08*std::cos(2*3.14159265358979323846*x/T); phase[(size_t)p][(size_t)(k+taps-1)] = (float)(s*wv);
         }
-        hist.assign(2*taps,0.f); pos=0;
+        hist.assign(4*taps,0.f); pos=0;   // buffer doble: la ventana siempre es contigua (sin modulo en el bucle)
     }
     // mete una muestra y devuelve el pico |.| maximo entre esa muestra anterior y la actual (N subpuntos)
     float push(float x) {
-        hist[(size_t)pos] = x; pos = (pos+1)%(int)hist.size();
-        float m=0;
-        // muestra central retrasada "taps" muestras; interpola entre c y c+1
-        for (int p=0;p<N;++p){ float acc=0; const auto& h=phase[(size_t)p];
-            for (int k=0;k<2*taps;++k){ int idx = (pos+k)%(int)hist.size(); acc += h[(size_t)k]*hist[(size_t)idx]; }
+        const int T = 2*taps; hist[(size_t)pos] = x; hist[(size_t)(pos+T)] = x; pos = (pos+1)%T;
+        float m=0; const float* w = hist.data()+pos;
+        for (int p=0;p<N;++p){ const float* h=phase[(size_t)p].data(); float acc=0;
+            for (int k=0;k<T;++k) acc += h[k]*w[k];
             m=std::max(m,std::abs(acc)); }
         return m;
     }

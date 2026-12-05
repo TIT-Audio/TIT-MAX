@@ -36,6 +36,7 @@ public:
 private:
     titmax::Params readParams() const;
     titmax::Chain chain, chainL, chainR;   // chain = canales vinculados; chainL/R = independientes
+    static constexpr int kHist = 8192; std::vector<float> histBuf[2] = { std::vector<float> (kHist), std::vector<float> (kHist) }; int histW = 0, histN = 0; bool ranLinked = true, ranIndep = true;
     bool lastLink = true; float mixLink = 1.f; std::vector<float> bufA, bufB, bufC, bufD; uint32_t rs = 22222u;
     float rnd() { rs = rs * 1664525u + 1013904223u; return (float) (rs >> 8) * (1.f / 16777216.f); }
     double fs = 48000; int lastLat = -1;
