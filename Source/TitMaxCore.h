@@ -216,11 +216,17 @@ public:
         }
     }
 private:
-    struct Up{ float U=0,env=0,g=0; double fs=48000;
-        void setUp(float u,double f){U=u;fs=f;} void reset(){env=g=0;}
+    // Upward medido sobre el comportamiento de referencia: G = U - softmin(U, R(P)), P = nivel de pico (dB)
+    struct Up{ float U=0,d=-120.f; float ka=0.01f,kr=0.0005f; double fs=48000;
+        void setUp(float u,double f){U=u;fs=f; ka=1.f-std::exp(-1.f/(0.0026f*(float)f)); kr=1.f-std::exp(-1.f/(0.9f*(float)f));}
+        void reset(){d=-120.f;}
+        static float R(float p){ static const float t[19]={0.f,0.f,0.010f,0.020f,0.071f,0.207f,0.536f,1.110f,1.898f,2.845f,3.866f,4.981f,6.255f,7.741f,9.624f,11.834f,12.679f,13.179f,13.679f};
+            float x=p+16.f; if(x<=0.f) return 0.f; if(x>=18.f) return t[18]+(x-18.f)*0.5f; int i=(int)x; float f=x-(float)i; return t[i]+(t[i+1]-t[i])*f; }
         float gain(float pk){ if(U<=0.01f) return 1.f; float L=20.f*std::log10(std::max(pk,1e-6f));
-            if(L>env) env=L; else env+=(L-env)*0.0005f;
-            float L0=-9.9f+0.5f*U,w=0.7f+0.135f*U; float G=U/(1.f+std::exp((env-L0)/w)); g+=(G-g)*0.01f; return std::pow(10.f,g/20.f);} } up;
+            d+=(L-d)*(L>d?ka:kr);
+            float r=std::max(R(d),1e-6f), u=U; const float m=3.7f;
+            float G=u-std::pow(std::pow(u,-m)+std::pow(r,-m),-1.f/m);
+            return std::pow(10.f,G/20.f);} } up;
     Params p; Limiter a,b; double fs=48000; int nch=2,lat=0,wp=0; float gIn=1.f; std::vector<std::vector<float>> dl;
 };
 
