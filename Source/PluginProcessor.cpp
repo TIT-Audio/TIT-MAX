@@ -75,8 +75,8 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
     if (chain.latency() != lastLat) { lastLat = chain.latency(); setLatencySamples (lastLat); }
     float pin = 0.f; for (int c = 0; c < nc; ++c) pin = juce::jmax (pin, b.getMagnitude (c, 0, n));
     float* ptr[2] = { b.getWritePointer (0), nc > 1 ? b.getWritePointer (1) : b.getWritePointer (0) };
-    float gr = 0.f;
-    if (nc < 2) { chain.process (ptr, n); gr = chain.grDb(); }
+    float gr = 0.f, gl = 0.f, gRr = 0.f;
+    if (nc < 2) { chain.process (ptr, n); gr = gl = gRr = chain.grDb(); }
     else
     {   // los dos modos corren siempre (estado caliente): cambiar Channel link es un fundido de ~20 ms, sin saltos ni reinicios
         if ((int) bufA.size() < n) { bufA.resize ((size_t) n); bufB.resize ((size_t) n); bufC.resize ((size_t) n); bufD.resize ((size_t) n); }
@@ -86,6 +86,7 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
         const float tgt = pr.link ? 1.f : 0.f, k = 1.f - std::exp (-1.f / (0.02f * (float) fs));
         for (int i = 0; i < n; ++i) { mixLink += (tgt - mixLink) * k; ptr[0][i] = mixLink * ptr[0][i] + (1.f - mixLink) * bufC[(size_t) i]; ptr[1][i] = mixLink * ptr[1][i] + (1.f - mixLink) * bufD[(size_t) i]; }
         gr = mixLink > 0.5f ? chain.grDb() : juce::jmax (chainL.grDb(), chainR.grDb());
+        gl = mixLink * chain.grDb() + (1.f - mixLink) * chainL.grDb(); gRr = mixLink * chain.grDb() + (1.f - mixLink) * chainR.grDb();   // una barra por canal: con link on son iguales
     }
     if (pr.dither > 0)      // dither TPDF y redondeo a 16 o 24 bits (apagado por defecto)
     {
@@ -93,7 +94,7 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
         for (int c = 0; c < nc; ++c) { float* d = ptr[c]; for (int i = 0; i < n; ++i) { const float t = (rnd() - rnd()) * lsb; d[i] = std::round ((d[i] + t) / lsb) * lsb; } }
     }
     float pout = 0.f; for (int c = 0; c < nc; ++c) pout = juce::jmax (pout, b.getMagnitude (c, 0, n));
-    inDb = juce::Decibels::gainToDecibels (pin, -120.f); outDb = juce::Decibels::gainToDecibels (pout, -120.f); grDb = gr;
+    inDb = juce::Decibels::gainToDecibels (pin, -120.f); outDb = juce::Decibels::gainToDecibels (pout, -120.f); grDb = gr; grL = gl; grR = gRr;
 }
 
 juce::AudioProcessorEditor* TitMaxProcessor::createEditor() { return new TitMaxEditor (*this); }

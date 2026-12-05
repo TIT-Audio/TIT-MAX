@@ -34,7 +34,7 @@ public:
     // arrastrar sobre los medidores: sube/baja threshold y ceiling a la vez (misma cantidad de limitacion)
     void mouseDown (const juce::MouseEvent& e) override
     {
-        linkDrag = e.originalComponent == &meterHit; if (! linkDrag) return;
+        linkDrag = e.originalComponent == &meterHit || e.originalComponent == &linkHandle; if (! linkDrag) return;
         for (auto* id : { "gain", "ceiling" }) if (auto* p = proc.apvts.getParameter (id)) p->beginChangeGesture();
         g0 = proc.apvts.getRawParameterValue ("gain")->load(); c0 = proc.apvts.getRawParameterValue ("ceiling")->load();
     }
@@ -51,6 +51,18 @@ public:
         for (auto* id : { "gain", "ceiling" }) if (auto* p = proc.apvts.getParameter (id)) p->endChangeGesture();
     }
     juce::Component meterHit;   // zona transparente sobre los medidores
+    struct LinkHandle : juce::Component
+    {   // boton entre GAIN y CEILING: arrastrar sube/baja los dos a la vez
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (1.f);
+            g.setColour (juce::Colour (0xdd15151c)); g.fillRoundedRectangle (r, 9.f);
+            g.setColour (juce::Colour (isMouseOverOrDragging() ? 0xffffffff : 0xaaffffff)); g.drawRoundedRectangle (r.reduced (0.5f), 9.f, 1.4f);
+            auto c = r.getCentre(); g.drawRoundedRectangle (c.x - 9.f, c.y - 4.f, 11.f, 8.f, 4.f, 1.6f); g.drawRoundedRectangle (c.x - 2.f, c.y - 4.f, 11.f, 8.f, 4.f, 1.6f);
+            g.drawLine (c.x - 4.f, c.y - 13.f, c.x - 4.f, c.y - 9.f, 1.4f); g.drawLine (c.x + 4.f, c.y + 9.f, c.x + 4.f, c.y + 13.f, 1.4f);
+        }
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); } void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    } linkHandle;
     bool linkDrag = false; float g0 = 0.f, c0 = 0.f;
 private:
     void timerCallback() override { repaint (meterArea.expanded (8)); }
@@ -59,7 +71,7 @@ private:
     void setHint (juce::Component* c);
     struct Knob { juce::Slider s; juce::Label l; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> a; };
     void addKnob (Knob&, const char* id, const char* text, const char* suffix, int decimals, const char* hint);
-    void drawMeter (juce::Graphics&, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name);
+    void drawMeter (juce::Graphics&, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name, float v2 = -1000.f);
     TitMaxProcessor& proc;
     TitMaxLook laf;
     juce::Image bg;
@@ -75,5 +87,5 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkA;
     std::vector<std::pair<juce::Component*, juce::String>> hints;
     juce::String hintText;
-    float smIn = -120.f, smOut = -120.f, smGr = 0.f;
+    float smIn = -120.f, smOut = -120.f, smGr = 0.f, smGrL = 0.f, smGrR = 0.f;
 };

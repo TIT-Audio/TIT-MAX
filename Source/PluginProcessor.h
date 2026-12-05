@@ -26,7 +26,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    std::atomic<float> grDb { 0.f }, inDb { -120.f }, outDb { -120.f };
+    std::atomic<float> grL { 0.f }, grR { 0.f }, grDb { 0.f }, inDb { -120.f }, outDb { -120.f };
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     // Ajustes globales (fondo, true peak de arranque) en un archivo de texto del usuario
     static juce::File settingsFile();

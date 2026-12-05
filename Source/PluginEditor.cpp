@@ -50,6 +50,8 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
     hints.push_back ({ &settings, "AJUSTES: fondo, true peak y channel link por defecto al abrir una instancia nueva." });
     hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
+    hints.push_back ({ &linkHandle, "ENLACE GAIN-CEILING: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el gain y el ceiling (mantiene la misma cantidad de limitacion). Con Shift, mas fino." });
+    addAndMakeVisible (linkHandle); linkHandle.setMouseCursor (juce::MouseCursor::UpDownResizeCursor); linkHandle.addMouseListener (this, false);
     addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
     loadBackground(); startTimerHz (30);
@@ -103,20 +105,28 @@ void TitMaxEditor::showSettings()
     });
 }
 
-void TitMaxEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name)
+void TitMaxEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name, float v2)
 {
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.f, juce::Font::bold));
     g.drawText (name, r.removeFromBottom (18), juce::Justification::centred);
     g.setFont (juce::FontOptions (11.f)); g.setColour (juce::Colours::white.withAlpha (0.9f));
-    g.drawText (v > -99.f || gr ? juce::String (gr ? -v : v, 1) : "-inf", r.removeFromTop (16), juce::Justification::centred);
+    const float vt = (gr && v2 > -999.f) ? juce::jmax (v, v2) : v;
+    g.drawText (vt > -99.f || gr ? juce::String (gr ? -vt : vt, 1) : "-inf", r.removeFromTop (16), juce::Justification::centred);
     auto bar = r.withSizeKeepingCentre (26, r.getHeight()).translated (10, 0).reduced (0, 2);
     g.setColour (juce::Colour (0xff0b0b10)); g.fillRoundedRectangle (bar.toFloat(), 4.f);
     const float lo = gr ? 0.f : -40.f, hi = gr ? 24.f : 0.f;
-    const float f = juce::jlimit (0.f, 1.f, ((gr ? v : juce::jlimit (lo, hi, v)) - lo) / (hi - lo));
-    const int hh = (int) ((bar.getHeight() - 2) * f);
-    g.setColour (c);
-    if (gr) g.fillRoundedRectangle ((float) bar.getX() + 1, (float) bar.getY() + 1, (float) bar.getWidth() - 2, (float) hh, 3.f);
-    else    g.fillRoundedRectangle ((float) bar.getX() + 1, (float) bar.getBottom() - 1 - hh, (float) bar.getWidth() - 2, (float) hh, 3.f);
+    const bool dual = gr && v2 > -999.f;     // GR: dos barras (L y R) para ver el channel link
+    auto fillBar = [&] (juce::Rectangle<int> b, float val)
+    {
+        const float f = juce::jlimit (0.f, 1.f, ((gr ? val : juce::jlimit (lo, hi, val)) - lo) / (hi - lo));
+        const int hh = (int) ((b.getHeight() - 2) * f);
+        g.setColour (c);
+        if (gr) g.fillRoundedRectangle ((float) b.getX() + 1, (float) b.getY() + 1, (float) b.getWidth() - 2, (float) hh, 2.f);
+        else    g.fillRoundedRectangle ((float) b.getX() + 1, (float) b.getBottom() - 1 - hh, (float) b.getWidth() - 2, (float) hh, 3.f);
+    };
+    if (dual) { auto a = bar; auto bl = a.removeFromLeft (bar.getWidth() / 2); fillBar (bl, v); fillBar (a, v2);
+                g.setColour (juce::Colours::white.withAlpha (0.5f)); g.setFont (juce::FontOptions (9.f)); g.drawText ("L", bl.getX(), bar.getBottom() + 0, bl.getWidth(), 10, juce::Justification::centred); g.drawText ("R", a.getX(), bar.getBottom() + 0, a.getWidth(), 10, juce::Justification::centred); }
+    else fillBar (bar, v);
     g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (bar.toFloat().reduced (0.5f), 4.f, 1.f);
     // escala
     g.setFont (juce::FontOptions (10.f));
@@ -146,10 +156,10 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("True peak limiter", headerArea.getX() + 130, headerArea.getY() + 4, 220, headerArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (hintText.isEmpty() ? 0.55f : 0.95f)); g.setFont (juce::FontOptions (13.f));
     g.drawFittedText (hintText.isEmpty() ? juce::String ("Pasa el raton por un control para ver que hace.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
-    smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grDb.load(), smGr - 0.8f);
+    smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grDb.load(), smGr - 0.8f); smGrL = juce::jmax (proc.grL.load(), smGrL - 0.8f); smGrR = juce::jmax (proc.grR.load(), smGrR - 0.8f);
     auto m = meterArea.reduced (8, 4); m.removeFromTop (18); const int w = m.getWidth() / 3;
     drawMeter (g, m.removeFromLeft (w), smIn, false, kBlue, "IN");
-    drawMeter (g, m.removeFromLeft (w), smGr, true, kPink, "GR");
+    drawMeter (g, m.removeFromLeft (w), smGrL, true, kPink, "GR", smGrR);
     drawMeter (g, m, smOut, false, juce::Colours::white, "OUT");
 }
 
@@ -174,6 +184,7 @@ void TitMaxEditor::resized()
         }
     };
     cols (panelLevel, { &gain, &ceil, &upward }, nullptr, nullptr);
+    { auto a = panelLevel.reduced (10, 6).withTrimmedTop (18); const int w3 = a.getWidth() / 3; linkHandle.setBounds (a.getX() + w3 - 17, a.getCentreY() - 17, 34, 34); linkHandle.toFront (false); }
     cols (panelTime, { &look, &attack, &release }, &release, &autoRel);
     auto b = panelChar.reduced (14, 8).withTrimmedTop (20);
     auto s1 = b.removeFromLeft (170); lStyle.setBounds (s1.removeFromTop (16)); style.setBounds (s1.removeFromTop (30).reduced (0, 2));
