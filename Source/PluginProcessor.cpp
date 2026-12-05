@@ -64,7 +64,7 @@ void TitMaxProcessor::prepareToPlay (double sr, int)
     fs = sr; const int nch = juce::jmin (2, getTotalNumInputChannels());
     chain.prepare (sr, nch); chainL.prepare (sr, 1); chainR.prepare (sr, 1);
     const auto pr = readParams(); chain.set (pr); chainL.set (pr); chainR.set (pr); chain.reset(); chainL.reset(); chainR.reset();
-    lastLink = pr.link; lastLat = chain.latency(); setLatencySamples (lastLat);
+    lastLink = pr.link; mixLink = pr.link ? 1.f : 0.f; lastLat = chain.latency(); setLatencySamples (lastLat);
 }
 
 void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&)
@@ -72,13 +72,21 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
     juce::ScopedNoDenormals nd;
     const int n = b.getNumSamples(), nc = juce::jmin (2, b.getNumChannels());
     const auto pr = readParams(); chain.set (pr); chainL.set (pr); chainR.set (pr);
-    if (pr.link != lastLink) { lastLink = pr.link; chain.reset(); chainL.reset(); chainR.reset(); }
     if (chain.latency() != lastLat) { lastLat = chain.latency(); setLatencySamples (lastLat); }
     float pin = 0.f; for (int c = 0; c < nc; ++c) pin = juce::jmax (pin, b.getMagnitude (c, 0, n));
     float* ptr[2] = { b.getWritePointer (0), nc > 1 ? b.getWritePointer (1) : b.getWritePointer (0) };
     float gr = 0.f;
-    if (pr.link || nc < 2) { chain.process (ptr, n); gr = chain.grDb(); }
-    else { float* l[1] = { ptr[0] }; float* r[1] = { ptr[1] }; chainL.process (l, n); chainR.process (r, n); gr = juce::jmax (chainL.grDb(), chainR.grDb()); }
+    if (nc < 2) { chain.process (ptr, n); gr = chain.grDb(); }
+    else
+    {   // los dos modos corren siempre (estado caliente): cambiar Channel link es un fundido de ~20 ms, sin saltos ni reinicios
+        if ((int) bufA.size() < n) { bufA.resize ((size_t) n); bufB.resize ((size_t) n); bufC.resize ((size_t) n); bufD.resize ((size_t) n); }
+        std::copy (ptr[0], ptr[0] + n, bufC.begin()); std::copy (ptr[1], ptr[1] + n, bufD.begin());      // copia para el modo independiente
+        chain.process (ptr, n);                                              // vinculado (in-place)
+        float* l[1] = { bufC.data() }; float* r[1] = { bufD.data() }; chainL.process (l, n); chainR.process (r, n);
+        const float tgt = pr.link ? 1.f : 0.f, k = 1.f - std::exp (-1.f / (0.02f * (float) fs));
+        for (int i = 0; i < n; ++i) { mixLink += (tgt - mixLink) * k; ptr[0][i] = mixLink * ptr[0][i] + (1.f - mixLink) * bufC[(size_t) i]; ptr[1][i] = mixLink * ptr[1][i] + (1.f - mixLink) * bufD[(size_t) i]; }
+        gr = mixLink > 0.5f ? chain.grDb() : juce::jmax (chainL.grDb(), chainR.grDb());
+    }
     if (pr.dither > 0)      // dither TPDF y redondeo a 16 o 24 bits (apagado por defecto)
     {
         const float lsb = 1.f / (float) (1 << (pr.dither == 1 ? 15 : 23));

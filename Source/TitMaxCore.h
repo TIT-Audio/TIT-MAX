@@ -58,26 +58,37 @@ public:
             m=std::max(m,std::abs(acc)); }
         return m;
     }
+    // cambia el factor de sobremuestreo sin borrar el historial (sin saltos)
+    void setFactor(int N_) {
+        N = std::max(1, N_); phase.assign((size_t)N, std::vector<float>(2*taps, 0.f));
+        for (int p=0;p<N;++p) for(int k=-taps+1;k<=taps;++k){
+            double x = k - (double)p/N; double sv = (std::abs(x)<1e-9)?1.0:std::sin(3.14159265358979323846*x)/(3.14159265358979323846*x);
+            double T=taps+1; double wv = 0.42+0.5*std::cos(3.14159265358979323846*x/T)+0.08*std::cos(2*3.14159265358979323846*x/T); phase[(size_t)p][(size_t)(k+taps-1)] = (float)(sv*wv);
+        }
+    }
     int latency() const { return taps; }
     int N=1, taps=24; std::vector<std::vector<float>> phase; std::vector<float> hist; int pos=0;
 };
 
 class Limiter {
 public:
+    float maxLookMs = 5.0f;   // lookahead maximo = retardo fijo de este limitador
     void prepare(double sr, int channels) {
         fs=sr; nch=channels; setParams(p); reset();
     }
+    // Latencia fija (maxLook + pico real): cambiar lookahead, sobremuestreo o estilo nunca reinicia ni reasigna nada.
     void setParams(const Params& np) {
-        bool osChanged = (np.osFactor!=p.osFactor)||tps.empty();
         p=np;
-        if (osChanged){ tps.assign((size_t)nch,TruePeak()); for(auto& t:tps) t.prepare(p.truePeak?p.osFactor:1); }
-        else if(!tps.empty() && (tps[0].N!=(p.truePeak?p.osFactor:1))) { for(auto& t:tps) t.prepare(p.truePeak?p.osFactor:1); }
-        const int tpLat = tps.empty()?0:tps[0].latency();
-        look = std::max(1,(int)std::lround(p.lookMs*0.001*fs));
-        total = look + tpLat; // retardo de la senal
-        if (delay.empty()||(int)delay[0].size()!=total+1){ delay.assign((size_t)nch,std::vector<float>((size_t)total+1,0.f)); }
-        if (tbuf.size()!=(size_t)(look+1)) { tbuf.assign((size_t)look+1,1.f); }
-        if (mbuf.size()!=(size_t)(look+1)) { mbuf.assign((size_t)look+1,1.f); }
+        if (tps.empty()) { tps.assign((size_t)nch,TruePeak()); for(auto& t:tps) t.prepare(p.truePeak?p.osFactor:1); }
+        else if (tps[0].N!=(p.truePeak?p.osFactor:1)) { for(auto& t:tps) t.setFactor(p.truePeak?p.osFactor:1); }
+        const int tpLat = tps[0].latency();
+        maxLook = std::max(1,(int)std::lround(maxLookMs*0.001*fs));
+        look = std::min(maxLook, std::max(1,(int)std::lround(p.lookMs*0.001*fs)));
+        total = maxLook + tpLat; // retardo fijo de la senal
+        if (delay.empty()||(int)delay[0].size()!=total+1){ delay.assign((size_t)nch,std::vector<float>((size_t)total+1,0.f)); wp=0; }
+        if (tbuf.size()!=(size_t)(maxLook+1)) { tbuf.assign((size_t)maxLook+1,1.f); tw=0; }
+        if (maHist.size()!=(size_t)(maxLook+1)) { maHist.assign((size_t)maxLook+1,1.f); mh=0; }
+        if (gbuf.size()!=(size_t)(maxLook+1)) { gbuf.assign((size_t)maxLook+1,1.f); gw=0; }
         StyleDef s=kStyles[std::clamp(p.style,0,NumStyles-1)];
         if(p.cw>=0){ s.w=p.cw; s.tauFast=p.ctf; s.tauSlow=p.cts; s.atkSlow=p.cas; }
         float scale = (p.releaseMs>0 && !p.autoRelease) ? p.releaseMs/ ((s.w*s.tauFast+(1-s.w)*s.tauSlow)) : 1.f;
@@ -90,10 +101,9 @@ public:
     }
     int latency() const { return total; }
     void reset(){
-        for(auto& d:delay) std::fill(d.begin(),d.end(),0.f); std::fill(tbuf.begin(),tbuf.end(),1.f); std::fill(mbuf.begin(),mbuf.end(),1.f);
-        wp=0; rf=rs=0.f; slow=0.f; ma=1.f; maHist.assign((size_t)look+1,1.f); mh=0; envUp=0.f; upG=0.f; grLast=0.f;
+        for(auto& d:delay) std::fill(d.begin(),d.end(),0.f); std::fill(tbuf.begin(),tbuf.end(),1.f); std::fill(gbuf.begin(),gbuf.end(),1.f); std::fill(maHist.begin(),maHist.end(),1.f);
+        wp=0; tw=0; gw=0; mh=0; rf=rs=0.f; slow=0.f; ma=1.f; envUp=0.f; upG=0.f; grLast=0.f;
         for(auto& t:tps) t.prepare(t.N);
-        // vuelve a poner tbuf/mbuf a 1
     }
     float lastGainReductionDb() const { return grLast; }
 
@@ -115,11 +125,12 @@ public:
             // 4) ganancia requerida (lineal)
             float t = peak>ceil ? ceil/peak : 1.f;
             // minimo deslizante sobre la ventana de lookahead
-            tbuf[(size_t)tw]=t; tw=(tw+1)%(int)tbuf.size();
-            float m=1.f; for(float v:tbuf) m=std::min(m,v);   // O(look), look pequeno por defecto
+            const int NB=(int)tbuf.size();
+            tbuf[(size_t)tw]=t; tw=(tw+1)%NB;
+            float m=1.f; for(int j=1;j<=look+1;++j) m=std::min(m,tbuf[(size_t)((tw-j+NB*2)%NB)]);   // ventana de lookahead (las ultimas look+1)
             // media movil del minimo -> rampa suave, nunca sobre t
-            maHist[(size_t)mh]=m; mh=(mh+1)%(int)maHist.size();
-            float sum=0; for(float v:maHist) sum+=v; float a=sum/(float)maHist.size();
+            maHist[(size_t)mh]=m; mh=(mh+1)%NB;
+            float sum=0; for(int j=1;j<=look+1;++j) sum+=maHist[(size_t)((mh-j+NB*2)%NB)]; float a=sum/(float)(look+1);
             float aDb = 20.f*std::log10(std::max(a,1e-6f));
             // 5/6) release de dos etapas en dB, siempre <= aDb (el pico nunca pasa)
             float cap = aDb;
@@ -127,8 +138,10 @@ public:
             // etapa lenta: baja con su propio ataque (los golpes cortos no la hunden), sube con su release
             if (cap < rs) rs = rs + (cap-rs)*kAs; else rs = std::min(0.f, rs + (0.f-rs)*kS);
             float gDb = std::min(cap, wFast*rf + (1.f-wFast)*rs);
-            float g = std::pow(10.f,gDb/20.f);
+            float g0 = std::pow(10.f,gDb/20.f);
             grLast = -gDb;
+            gbuf[(size_t)gw]=g0; gw=(gw+1)%NB;
+            const float g = gbuf[(size_t)((gw-1-(maxLook-look)+NB*2)%NB)];   // la ganancia se retrasa (maxLook-look): la senal siempre sale con el mismo retardo
             // 7) salida
             for(int c=0;c<nch;++c){
                 float y = d[c]*g;
@@ -150,8 +163,8 @@ private:
         upG += (G-upG)*0.01f;
         return std::pow(10.f,upG/20.f);
     }
-    Params p; double fs=48000; int nch=2, look=8, total=8, wp=0, tw=0, mh=0;
-    std::vector<TruePeak> tps; std::vector<std::vector<float>> delay; std::vector<float> tbuf,mbuf,maHist;
+    Params p; double fs=48000; int nch=2, look=8, maxLook=240, total=8, wp=0, tw=0, mh=0, gw=0;
+    std::vector<TruePeak> tps; std::vector<std::vector<float>> delay; std::vector<float> tbuf,mbuf,maHist,gbuf;
     float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
 };
 
@@ -160,7 +173,7 @@ private:
 // 0,5 ms) para que la salida no pase nunca del techo, ni entre muestras. 1:1 y Delta se resuelven aqui.
 class Chain {
 public:
-    void prepare(double sr,int ch){ fs=sr; nch=ch; set(p); a.prepare(sr,ch); b.prepare(sr,ch); reset(); }
+    void prepare(double sr,int ch){ fs=sr; nch=ch; b.maxLookMs=1.0f; set(p); a.prepare(sr,ch); b.prepare(sr,ch); reset(); }
     void set(const Params& np){
         p=np; Params pa=np; pa.gainDb=0; pa.upward=0; pa.unity=false; pa.delta=false;
         Params pb=pa; pb.style=Aggressive; pb.lookMs=1.0f; pb.osFactor=16; pb.truePeak=np.truePeak; pb.attackMs=0; pb.autoRelease=true;
