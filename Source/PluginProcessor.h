@@ -35,6 +35,8 @@ public:
 
 private:
     titmax::Params readParams() const;
-    titmax::Chain chain;
+    titmax::Chain chain, chainL, chainR;   // chain = canales vinculados; chainL/R = independientes
+    bool lastLink = true; uint32_t rs = 22222u;
+    float rnd() { rs = rs * 1664525u + 1013904223u; return (float) (rs >> 8) * (1.f / 16777216.f); }
     double fs = 48000; int lastLat = -1;
 };

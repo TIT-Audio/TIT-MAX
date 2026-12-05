@@ -18,6 +18,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMaxProcessor::layout()
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "unity", 1 }, "1:1", false));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Channel link", TitMaxProcessor::settingInt ("chlink", 1) != 0));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "dither", 1 }, "Dither", StringArray { "Off", "16 bit", "24 bit" }, 0));
     return { p.begin(), p.end() };
 }
 
@@ -53,26 +55,37 @@ titmax::Params TitMaxProcessor::readParams() const
     p.upward = g ("upward"); p.truePeak = g ("tp") > 0.5f;
     static const int osv[] = { 1, 2, 4, 8, 16 }; p.osFactor = osv[juce::jlimit (0, 4, (int) g ("os"))];
     p.unity = g ("unity") > 0.5f; p.delta = g ("delta") > 0.5f;
+    p.link = g ("link") > 0.5f; p.dither = (int) g ("dither");
     return p;
 }
 
 void TitMaxProcessor::prepareToPlay (double sr, int)
 {
-    fs = sr; chain.prepare (sr, juce::jmin (2, getTotalNumInputChannels()));
-    chain.set (readParams()); chain.reset(); lastLat = chain.latency(); setLatencySamples (lastLat);
+    fs = sr; const int nch = juce::jmin (2, getTotalNumInputChannels());
+    chain.prepare (sr, nch); chainL.prepare (sr, 1); chainR.prepare (sr, 1);
+    const auto pr = readParams(); chain.set (pr); chainL.set (pr); chainR.set (pr); chain.reset(); chainL.reset(); chainR.reset();
+    lastLink = pr.link; lastLat = chain.latency(); setLatencySamples (lastLat);
 }
 
 void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals nd;
     const int n = b.getNumSamples(), nc = juce::jmin (2, b.getNumChannels());
-    chain.set (readParams());
+    const auto pr = readParams(); chain.set (pr); chainL.set (pr); chainR.set (pr);
+    if (pr.link != lastLink) { lastLink = pr.link; chain.reset(); chainL.reset(); chainR.reset(); }
     if (chain.latency() != lastLat) { lastLat = chain.latency(); setLatencySamples (lastLat); }
     float pin = 0.f; for (int c = 0; c < nc; ++c) pin = juce::jmax (pin, b.getMagnitude (c, 0, n));
     float* ptr[2] = { b.getWritePointer (0), nc > 1 ? b.getWritePointer (1) : b.getWritePointer (0) };
-    chain.process (ptr, n);
+    float gr = 0.f;
+    if (pr.link || nc < 2) { chain.process (ptr, n); gr = chain.grDb(); }
+    else { float* l[1] = { ptr[0] }; float* r[1] = { ptr[1] }; chainL.process (l, n); chainR.process (r, n); gr = juce::jmax (chainL.grDb(), chainR.grDb()); }
+    if (pr.dither > 0)      // dither TPDF y redondeo a 16 o 24 bits (apagado por defecto)
+    {
+        const float lsb = 1.f / (float) (1 << (pr.dither == 1 ? 15 : 23));
+        for (int c = 0; c < nc; ++c) { float* d = ptr[c]; for (int i = 0; i < n; ++i) { const float t = (rnd() - rnd()) * lsb; d[i] = std::round ((d[i] + t) / lsb) * lsb; } }
+    }
     float pout = 0.f; for (int c = 0; c < nc; ++c) pout = juce::jmax (pout, b.getMagnitude (c, 0, n));
-    inDb = juce::Decibels::gainToDecibels (pin, -120.f); outDb = juce::Decibels::gainToDecibels (pout, -120.f); grDb = chain.grDb();
+    inDb = juce::Decibels::gainToDecibels (pin, -120.f); outDb = juce::Decibels::gainToDecibels (pout, -120.f); grDb = gr;
 }
 
 juce::AudioProcessorEditor* TitMaxProcessor::createEditor() { return new TitMaxEditor (*this); }

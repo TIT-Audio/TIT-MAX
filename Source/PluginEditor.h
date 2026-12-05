@@ -65,12 +65,14 @@ private:
     juce::Image bg;
     Knob gain, ceil, look, attack, release, upward;
     juce::ComboBox style, os;
-    juce::ToggleButton autoRel { "Auto release" }, tp { "True peak" }, unity { "1:1" }, delta { "Delta" };
+    juce::ToggleButton autoRel { "Auto release" }, tp { "True peak" }, unity { "1:1" }, delta { "Delta" }, link { "Channel link" };
     juce::TextButton settings { "..." };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleA, osA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleA, osA, ditherA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoA, tpA, unityA, deltaA;
     juce::Rectangle<int> meterArea, panelLevel, panelTime, panelChar, headerArea, hintArea;
-    juce::Label lStyle, lOs;
+    juce::Label lStyle, lOs, lDither;
+    juce::ComboBox dither;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkA;
     std::vector<std::pair<juce::Component*, juce::String>> hints;
     juce::String hintText;
     float smIn = -120.f, smOut = -120.f, smGr = 0.f;

@@ -24,14 +24,17 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     addKnob (look, "look", "LOOKAHEAD", " ms", 2, "LOOKAHEAD: el limitador mira hacia delante. Mas tiempo = mas suave y transparente, pero mas latencia.");
     addKnob (attack, "attack", "ATTACK", " ms", 2, "ATTACK: lo rapido que baja el nivel cuando llega un pico. 0 = lo mas rapido posible.");
     addKnob (release, "release", "RELEASE", " ms", 0, "RELEASE: lo rapido que el nivel vuelve a subir tras un pico. Corto = mas fuerte; largo = mas natural.");
-    for (auto* c : { &style, &os }) addAndMakeVisible (*c);
-    for (auto* l : { &lStyle, &lOs }) { l->setJustificationType (juce::Justification::centredLeft); l->setColour (juce::Label::textColourId, juce::Colours::white); l->setFont (juce::FontOptions (12.f, juce::Font::bold)); addAndMakeVisible (*l); }
-    lStyle.setText ("STYLE", juce::dontSendNotification); lOs.setText ("OVERSAMPLING", juce::dontSendNotification);
+    for (auto* c : { &style, &os, &dither }) addAndMakeVisible (*c);
+    for (auto* l : { &lStyle, &lOs, &lDither }) { l->setJustificationType (juce::Justification::centredLeft); l->setColour (juce::Label::textColourId, juce::Colours::white); l->setFont (juce::FontOptions (12.f, juce::Font::bold)); addAndMakeVisible (*l); }
+    lStyle.setText ("STYLE", juce::dontSendNotification); lOs.setText ("OVERSAMPLING", juce::dontSendNotification); lDither.setText ("DITHER", juce::dontSendNotification);
+    dither.addItemList ({ "Off", "16 bit", "24 bit" }, 1);
+    ditherA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "dither", dither);
     style.addItemList ({ "Clear", "Snap", "Flow", "Versatile", "Heavy", "Current" }, 1);
     os.addItemList ({ "Off", "2x", "4x", "8x", "16x" }, 1);
     styleA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "style", style);
     osA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "os", os);
-    for (auto* b : { &autoRel, &tp, &unity, &delta }) addAndMakeVisible (*b);
+    for (auto* b : { &autoRel, &tp, &unity, &delta, &link }) addAndMakeVisible (*b);
+    linkA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "link", link);
     autoA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "autorel", autoRel);
     tpA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "tp", tp);
     unityA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "unity", unity);
@@ -41,9 +44,11 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     hints.push_back ({ &autoRel, "AUTO RELEASE: el release se adapta solo a la musica. Si lo activas, el knob RELEASE no hace falta." });
     hints.push_back ({ &tp, "TRUE PEAK: vigila tambien los picos que aparecen al convertir a analogico o a MP3, para que no pasen del ceiling." });
     hints.push_back ({ &unity, "1:1: compensa la ganancia para que oigas el limitador al mismo volumen que la entrada y compares justo." });
+    hints.push_back ({ &link, "CHANNEL LINK: encendido = los dos canales se limitan por igual (no se mueve la imagen estereo). Apagado = cada canal limita por separado. Por defecto en ajustes." });
+    hints.push_back ({ &dither, "DITHER: ruido muy suave al final para pasar a 16 o 24 bits sin distorsion de cuantizacion. Dejalo en Off salvo que vayas a exportar a esa profundidad." });
     hints.push_back ({ &delta, "DELTA: escuchas solo lo que el limitador esta quitando. Util para ver si destroza algo." });
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
-    hints.push_back ({ &settings, "AJUSTES: fondo, true peak por defecto al abrir una instancia nueva." });
+    hints.push_back ({ &settings, "AJUSTES: fondo, true peak y channel link por defecto al abrir una instancia nueva." });
     hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
     addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
@@ -87,11 +92,14 @@ void TitMaxEditor::showSettings()
     m.addItem (1, "v1 (clasico)", true, v == 1); m.addItem (2, "v2 (neon)", true, v == 2);
     m.addSeparator (); m.addSectionHeader ("Al abrir una instancia nueva");
     m.addItem (3, "True peak encendido", true, tpOn != 0); m.addItem (4, "True peak apagado", true, tpOn == 0);
+    const int lk = TitMaxProcessor::settingInt ("chlink", 1); m.addItem (5, "Channel link encendido", true, lk != 0); m.addItem (6, "Channel link apagado", true, lk == 0);
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMaxProcessor::setSettingInt ("background", r); loadBackground(); }
         if (r == 3) TitMaxProcessor::setSettingInt ("truepeak", 1);
         if (r == 4) TitMaxProcessor::setSettingInt ("truepeak", 0);
+        if (r == 5) TitMaxProcessor::setSettingInt ("chlink", 1);
+        if (r == 6) TitMaxProcessor::setSettingInt ("chlink", 0);
     });
 }
 
@@ -168,8 +176,10 @@ void TitMaxEditor::resized()
     cols (panelLevel, { &gain, &ceil, &upward }, nullptr, nullptr);
     cols (panelTime, { &look, &attack, &release }, &release, &autoRel);
     auto b = panelChar.reduced (14, 8).withTrimmedTop (20);
-    auto s1 = b.removeFromLeft (190); lStyle.setBounds (s1.removeFromTop (16)); style.setBounds (s1.removeFromTop (30).reduced (0, 2));
-    b.removeFromLeft (14); auto s2 = b.removeFromLeft (140); lOs.setBounds (s2.removeFromTop (16)); os.setBounds (s2.removeFromTop (30).reduced (0, 2));
-    b.removeFromLeft (20); const int tw = b.getWidth() / 3;
-    tp.setBounds (b.removeFromLeft (tw).withSizeKeepingCentre (tw - 4, 28)); unity.setBounds (b.removeFromLeft (tw).withSizeKeepingCentre (tw - 4, 28)); delta.setBounds (b.withSizeKeepingCentre (tw - 4, 28));
+    auto s1 = b.removeFromLeft (170); lStyle.setBounds (s1.removeFromTop (16)); style.setBounds (s1.removeFromTop (30).reduced (0, 2));
+    b.removeFromLeft (12); auto s2 = b.removeFromLeft (130); lOs.setBounds (s2.removeFromTop (16)); os.setBounds (s2.removeFromTop (30).reduced (0, 2));
+    b.removeFromLeft (12); auto s3 = b.removeFromLeft (100); lDither.setBounds (s3.removeFromTop (16)); dither.setBounds (s3.removeFromTop (30).reduced (0, 2));
+    b.removeFromLeft (16); const int tw = b.getWidth() / 2; auto r1 = b.removeFromTop (b.getHeight() / 2);
+    tp.setBounds (r1.removeFromLeft (tw)); unity.setBounds (r1);
+    link.setBounds (b.removeFromLeft (tw)); delta.setBounds (b);
 }

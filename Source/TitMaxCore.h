@@ -31,6 +31,8 @@ struct Params {
     int   osFactor = 4;        // 1,2,4,8,16
     bool  unity = false;       // 1:1  (salida = entrada + GR cancelado)
     bool  delta = false;       // solo lo que quita el limitador
+    bool  link = true;         // canales vinculados (true) o independientes
+    int   dither = 0;          // 0 off, 1 = 16 bit, 2 = 24 bit
     float cw=-1, ctf=0, cts=0, cas=0; // solo pruebas: sustituye la definicion del estilo
 };
 
