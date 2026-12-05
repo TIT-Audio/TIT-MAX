@@ -50,8 +50,6 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
     hints.push_back ({ &settings, "AJUSTES: fondo, true peak y channel link por defecto al abrir una instancia nueva." });
     hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
-    hints.push_back ({ &linkHandle, "ENLACE GAIN-CEILING: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el gain y el ceiling (mantiene la misma cantidad de limitacion). Con Shift, mas fino." });
-    addAndMakeVisible (linkHandle); linkHandle.setMouseCursor (juce::MouseCursor::UpDownResizeCursor); linkHandle.addMouseListener (this, false);
     addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
     loadBackground(); startTimerHz (30);
@@ -184,7 +182,6 @@ void TitMaxEditor::resized()
         }
     };
     cols (panelLevel, { &gain, &ceil, &upward }, nullptr, nullptr);
-    { auto a = panelLevel.reduced (10, 6).withTrimmedTop (18); const int w3 = a.getWidth() / 3; linkHandle.setBounds (a.getX() + w3 - 17, a.getCentreY() - 17, 34, 34); linkHandle.toFront (false); }
     cols (panelTime, { &look, &attack, &release }, &release, &autoRel);
     auto b = panelChar.reduced (14, 8).withTrimmedTop (20);
     auto s1 = b.removeFromLeft (170); lStyle.setBounds (s1.removeFromTop (16)); style.setBounds (s1.removeFromTop (30).reduced (0, 2));
