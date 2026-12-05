@@ -41,7 +41,8 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (! linkDrag) return;
-        const float d = (float) (-e.getDistanceFromDragStartY()) * (e.mods.isShiftDown() ? 0.01f : 0.05f);   // arriba = sube ambos
+        float d = (float) (-e.getDistanceFromDragStartY()) * (e.mods.isShiftDown() ? 0.01f : 0.05f);   // arriba = sube threshold y ceiling
+        d = juce::jlimit (juce::jmax (g0 - 30.f, -30.f - c0), juce::jmin (g0, -c0), d);   // limite conjunto: los dos se mueven siempre lo mismo, esten donde esten
         auto setV = [this] (const char* id, float v) { if (auto* p = proc.apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
         setV ("gain", juce::jlimit (0.f, 30.f, g0 - d)); setV ("ceiling", juce::jlimit (-30.f, 0.f, c0 + d));
     }
