@@ -41,8 +41,8 @@ public:
         N = std::max(1, N_); taps = 24; // semitaps por lado
         phase.assign((size_t)N, std::vector<float>(2*taps, 0.f));
         for (int p=0;p<N;++p) for(int k=-taps+1;k<=taps;++k){
-            double x = k - (double)p/N; double s = (std::abs(x)<1e-9)?1.0:std::sin(M_PI*x)/(M_PI*x);
-            double wv = 0.5+0.5*std::cos(M_PI*x/(taps+1)); phase[(size_t)p][(size_t)(k+taps-1)] = (float)(s*wv);
+            double x = k - (double)p/N; double s = (std::abs(x)<1e-9)?1.0:std::sin(3.14159265358979323846*x)/(3.14159265358979323846*x);
+            double wv = 0.5+0.5*std::cos(3.14159265358979323846*x/(taps+1)); phase[(size_t)p][(size_t)(k+taps-1)] = (float)(s*wv);
         }
         hist.assign(2*taps,0.f); pos=0;
     }
