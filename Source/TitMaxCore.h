@@ -1,0 +1,200 @@
+// TIT MAX - motor del limitador (AGPLv3). Comportamiento copiado de mediciones, sin codigo ajeno.
+#pragma once
+#include <vector>
+#include <deque>
+#include <cmath>
+#include <algorithm>
+#include <cstring>
+
+namespace titmax {
+
+enum Style { Transparent=0, Punchy, Dynamic, Allround, Aggressive, Modern, NumStyles };
+
+// Release medido (2 etapas exponenciales en dB): w = peso de la etapa rapida, ms
+struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; };
+static const StyleDef kStyles[NumStyles] = {
+    /*Transparent*/ {0.70f,  50.f, 243.f, 0.16f, 60.f},
+    /*Punchy*/      {0.65f,  49.f, 668.f, 0.16f, 60.f},
+    /*Dynamic*/     {0.73f,   1.f,  85.f, 0.16f, 20.f},
+    /*Allround*/    {0.50f, 300.f, 500.f, 0.16f, 60.f},
+    /*Aggressive*/  {1.00f,  0.25f, 0.25f, 0.16f, 0.25f},
+    /*Modern*/      {0.02f,  46.f, 433.f, 0.16f, 84.f},
+};
+
+struct Params {
+    float gainDb = 0, ceilingDb = -0.1f;
+    float lookMs = 0.16f, attackMs = 0.f, releaseMs = 0.f; // releaseMs 0 = automatico (valor del estilo)
+    int   style = Modern;
+    bool  autoRelease = true;
+    float upward = 0.f;        // 0..10 dB (compresion ascendente)
+    bool  truePeak = true;
+    int   osFactor = 4;        // 1,2,4,8,16
+    bool  unity = false;       // 1:1  (salida = entrada + GR cancelado)
+    bool  delta = false;       // solo lo que quita el limitador
+    float cw=-1, ctf=0, cts=0, cas=0; // solo pruebas: sustituye la definicion del estilo
+};
+
+// Interpolador sinc con ventana para estimar picos entre muestras (factor N)
+class TruePeak {
+public:
+    void prepare(int N_) {
+        N = std::max(1, N_); taps = 24; // semitaps por lado
+        phase.assign((size_t)N, std::vector<float>(2*taps, 0.f));
+        for (int p=0;p<N;++p) for(int k=-taps+1;k<=taps;++k){
+            double x = k - (double)p/N; double s = (std::abs(x)<1e-9)?1.0:std::sin(M_PI*x)/(M_PI*x);
+            double wv = 0.5+0.5*std::cos(M_PI*x/(taps+1)); phase[(size_t)p][(size_t)(k+taps-1)] = (float)(s*wv);
+        }
+        hist.assign(2*taps,0.f); pos=0;
+    }
+    // mete una muestra y devuelve el pico |.| maximo entre esa muestra anterior y la actual (N subpuntos)
+    float push(float x) {
+        hist[(size_t)pos] = x; pos = (pos+1)%(int)hist.size();
+        float m=0;
+        // muestra central retrasada "taps" muestras; interpola entre c y c+1
+        for (int p=0;p<N;++p){ float acc=0; const auto& h=phase[(size_t)p];
+            for (int k=0;k<2*taps;++k){ int idx = (pos+k)%(int)hist.size(); acc += h[(size_t)k]*hist[(size_t)idx]; }
+            m=std::max(m,std::abs(acc)); }
+        return m;
+    }
+    int latency() const { return taps; }
+    int N=1, taps=24; std::vector<std::vector<float>> phase; std::vector<float> hist; int pos=0;
+};
+
+class Limiter {
+public:
+    void prepare(double sr, int channels) {
+        fs=sr; nch=channels; setParams(p); reset();
+    }
+    void setParams(const Params& np) {
+        bool osChanged = (np.osFactor!=p.osFactor)||tps.empty();
+        p=np;
+        if (osChanged){ tps.assign((size_t)nch,TruePeak()); for(auto& t:tps) t.prepare(p.truePeak?p.osFactor:1); }
+        else if(!tps.empty() && (tps[0].N!=(p.truePeak?p.osFactor:1))) { for(auto& t:tps) t.prepare(p.truePeak?p.osFactor:1); }
+        const int tpLat = tps.empty()?0:tps[0].latency();
+        look = std::max(1,(int)std::lround(p.lookMs*0.001*fs));
+        total = look + tpLat; // retardo de la senal
+        if (delay.empty()||(int)delay[0].size()!=total+1){ delay.assign((size_t)nch,std::vector<float>((size_t)total+1,0.f)); }
+        if (tbuf.size()!=(size_t)(look+1)) { tbuf.assign((size_t)look+1,1.f); }
+        if (mbuf.size()!=(size_t)(look+1)) { mbuf.assign((size_t)look+1,1.f); }
+        StyleDef s=kStyles[std::clamp(p.style,0,NumStyles-1)];
+        if(p.cw>=0){ s.w=p.cw; s.tauFast=p.ctf; s.tauSlow=p.cts; s.atkSlow=p.cas; }
+        float scale = (p.releaseMs>0 && !p.autoRelease) ? p.releaseMs/ ((s.w*s.tauFast+(1-s.w)*s.tauSlow)) : 1.f;
+        kF = 1.f-std::exp(-1.f/(float)(std::max(0.05f,s.tauFast*scale)*0.001*fs));
+        kS = 1.f-std::exp(-1.f/(float)(std::max(0.05f,s.tauSlow*scale)*0.001*fs));
+        wFast = s.w;
+        kAs = 1.f-std::exp(-1.f/(float)(std::max(0.05f,s.atkSlow*scale)*0.001*fs));
+        kAtk = p.attackMs>0 ? std::exp(-1.f/(float)(p.attackMs*0.001*fs)) : 0.f;
+        gIn = std::pow(10.f,p.gainDb/20.f); ceil = std::pow(10.f,p.ceilingDb/20.f);
+    }
+    int latency() const { return total; }
+    void reset(){
+        for(auto& d:delay) std::fill(d.begin(),d.end(),0.f); std::fill(tbuf.begin(),tbuf.end(),1.f); std::fill(mbuf.begin(),mbuf.end(),1.f);
+        wp=0; rf=rs=0.f; slow=0.f; ma=1.f; maHist.assign((size_t)look+1,1.f); mh=0; envUp=0.f; upG=0.f; grLast=0.f;
+        for(auto& t:tps) t.prepare(t.N);
+        // vuelve a poner tbuf/mbuf a 1
+    }
+    float lastGainReductionDb() const { return grLast; }
+
+    // Procesa in-place un bloque (hasta 2 canales). Vinculo de canales: maximo.
+    void process(float** x, int n) {
+        for (int i=0;i<n;++i) {
+            // 1) ganancia + compresion ascendente
+            float dry[2]; float peak=0;
+            for(int c=0;c<nch;++c){ dry[c]=x[c][i]; }
+            float pk=0; for(int c=0;c<nch;++c) pk=std::max(pk,std::abs(dry[c]*gIn));
+            float up = upwardGain(pk);
+            float s[2]; for(int c=0;c<nch;++c){ s[c]=dry[c]*gIn*up; }
+            // 2) pico real (entre muestras)
+            for(int c=0;c<nch;++c) peak=std::max(peak,tps[(size_t)c].push(s[c]));
+            // 3) retardo de la senal
+            float d[2];
+            for(int c=0;c<nch;++c){ auto& dl=delay[(size_t)c]; dl[(size_t)wp]=s[c]; int rp=(wp+1)%(int)dl.size(); d[c]=dl[(size_t)rp]; }
+            wp=(wp+1)%(int)delay[0].size();
+            // 4) ganancia requerida (lineal)
+            float t = peak>ceil ? ceil/peak : 1.f;
+            // minimo deslizante sobre la ventana de lookahead
+            tbuf[(size_t)tw]=t; tw=(tw+1)%(int)tbuf.size();
+            float m=1.f; for(float v:tbuf) m=std::min(m,v);   // O(look), look pequeno por defecto
+            // media movil del minimo -> rampa suave, nunca sobre t
+            maHist[(size_t)mh]=m; mh=(mh+1)%(int)maHist.size();
+            float sum=0; for(float v:maHist) sum+=v; float a=sum/(float)maHist.size();
+            float aDb = 20.f*std::log10(std::max(a,1e-6f));
+            // 5/6) release de dos etapas en dB, siempre <= aDb (el pico nunca pasa)
+            float cap = aDb;
+            rf = std::min(cap, rf + (0.f-rf)*kF);
+            // etapa lenta: baja con su propio ataque (los golpes cortos no la hunden), sube con su release
+            if (cap < rs) rs = rs + (cap-rs)*kAs; else rs = std::min(0.f, rs + (0.f-rs)*kS);
+            float gDb = std::min(cap, wFast*rf + (1.f-wFast)*rs);
+            float g = std::pow(10.f,gDb/20.f);
+            grLast = -gDb;
+            // 7) salida
+            for(int c=0;c<nch;++c){
+                float y = d[c]*g;
+                if (p.delta) y = d[c]-y;          // lo que quita el limitador
+                else if (p.unity) y = y/ (gIn);   // 1:1: devuelve el nivel de entrada
+                x[c][i]=y;
+            }
+        }
+    }
+private:
+    float upwardGain(float pk){
+        if (p.upward<=0.01f) return 1.f;
+        float L = 20.f*std::log10(std::max(pk,1e-6f));
+        // detector de pico con release lento (aprox.)
+        if (L>envUp) envUp=L; else envUp += (L-envUp)*0.0005f;
+        float U=p.upward, L0=-9.9f+0.5f*U, w=0.7f+0.135f*U;
+        float k = 1.f/(1.f+std::exp((envUp-L0)/w));
+        float G = U*k;
+        upG += (G-upG)*0.01f;
+        return std::pow(10.f,upG/20.f);
+    }
+    Params p; double fs=48000; int nch=2, look=8, total=8, wp=0, tw=0, mh=0;
+    std::vector<TruePeak> tps; std::vector<std::vector<float>> delay; std::vector<float> tbuf,mbuf,maHist;
+    float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
+};
+
+
+// Cadena completa: ganancia + ascendente -> limitador A (estilo) -> limitador B (red de seguridad de pico real,
+// 0,5 ms) para que la salida no pase nunca del techo, ni entre muestras. 1:1 y Delta se resuelven aqui.
+class Chain {
+public:
+    void prepare(double sr,int ch){ fs=sr; nch=ch; set(p); a.prepare(sr,ch); b.prepare(sr,ch); reset(); }
+    void set(const Params& np){
+        p=np; Params pa=np; pa.gainDb=0; pa.upward=0; pa.unity=false; pa.delta=false;
+        Params pb=pa; pb.style=Aggressive; pb.lookMs=1.0f; pb.osFactor=16; pb.truePeak=np.truePeak; pb.attackMs=0; pb.autoRelease=true;
+        pb.cw=1.f; pb.ctf=8.f; pb.cts=8.f; pb.cas=1.f; pb.ceilingDb=np.ceilingDb-0.015f;
+        a.setParams(pa); b.setParams(pb);
+        gIn=std::pow(10.f,np.gainDb/20.f);
+        lat=a.latency()+b.latency();
+        if((int)dl.size()!=nch||(int)dl[0].size()!=lat+1) dl.assign((size_t)nch,std::vector<float>((size_t)lat+1,0.f));
+        up.setUp(np.upward,fs);
+    }
+    int latency() const{ return lat; }
+    float grDb() const{ return a.lastGainReductionDb()+b.lastGainReductionDb(); }
+    void reset(){ a.reset(); b.reset(); for(auto&d:dl) std::fill(d.begin(),d.end(),0.f); wp=0; up.reset(); }
+    void process(float** x,int n){
+        for(int i=0;i<n;++i){
+            float pk=0; for(int c=0;c<nch;++c) pk=std::max(pk,std::abs(x[c][i]*gIn));
+            float u=up.gain(pk);
+            float s[2]; for(int c=0;c<nch;++c){ s[c]=x[c][i]*gIn*u; dl[(size_t)c][(size_t)wp]=s[c]; }
+            wp=(wp+1)%(int)dl[0].size();
+            float* ptr[2]={&s[0],&s[1]};
+            a.process(ptr,1); b.process(ptr,1);
+            for(int c=0;c<nch;++c){
+                float dry=dl[(size_t)c][(size_t)wp];   // senal retrasada lat muestras
+                float y=s[c];
+                if(p.delta) y=dry-y; else if(p.unity) y=y/gIn;
+                x[c][i]=y;
+            }
+        }
+    }
+private:
+    struct Up{ float U=0,env=0,g=0; double fs=48000;
+        void setUp(float u,double f){U=u;fs=f;} void reset(){env=g=0;}
+        float gain(float pk){ if(U<=0.01f) return 1.f; float L=20.f*std::log10(std::max(pk,1e-6f));
+            if(L>env) env=L; else env+=(L-env)*0.0005f;
+            float L0=-9.9f+0.5f*U,w=0.7f+0.135f*U; float G=U/(1.f+std::exp((env-L0)/w)); g+=(G-g)*0.01f; return std::pow(10.f,g/20.f);} } up;
+    Params p; Limiter a,b; double fs=48000; int nch=2,lat=0,wp=0; float gIn=1.f; std::vector<std::vector<float>> dl;
+};
+
+} // namespace titmax
