@@ -12,7 +12,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMaxProcessor::layout()
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "look", 1 }, "Lookahead", fl (0.f, 5.f, 0.01f, 0.5f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "attack", 1 }, "Attack", fl (0.f, 10000.f, 0.01f, 50.f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "release", 1 }, "Release", fl (0.f, 10000.f, 0.1f, 300.f), 0.f));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autorel", 1 }, "Auto release", true));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autorel", 1 }, "Auto release", false));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "upward", 1 }, "Upward", NormalisableRange<float> (0.f, 10.f, 0.01f), 0.f));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "tp", 1 }, "True peak", TitMaxProcessor::settingInt ("truepeak", 1) != 0));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
