@@ -185,7 +185,7 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0x00000000)); g.fillAll();
     auto box = [&] (juce::Rectangle<int> r, const char* title)
     {
-        g.setColour (juce::Colour (0x70000000)); g.fillRoundedRectangle (r.toFloat(), 10.f);
+        g.setColour (juce::Colour (0x42000000)); g.fillRoundedRectangle (r.toFloat(), 10.f);
         g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f);
         if (title[0] != 0) { g.setColour (kPink); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (title, r.getX() + 14, r.getY() + 6, r.getWidth() - 28, 16, juce::Justification::centredLeft); }
     };
