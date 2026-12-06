@@ -63,7 +63,7 @@ private:
     void drawMeter (juce::Graphics&, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name, float v2 = -1000.f);
     TitMaxProcessor& proc;
     TitMaxLook laf;
-    juce::Image bg;
+    juce::Image bg; int bgVer = 1;
     Knob gain, ceil, look, attack, release, upward;
     juce::ComboBox style, os;
     juce::ToggleButton autoRel { "Auto release" }, tp { "True peak" }, unity { "1:1" }, delta { "Delta" }, link { "Channel link" };

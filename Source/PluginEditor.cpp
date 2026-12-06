@@ -118,7 +118,7 @@ void TitMaxEditor::addKnob (Knob& k, const char* id, const char* text, const cha
 
 void TitMaxEditor::loadBackground()
 {
-    const int v = TitMaxProcessor::settingInt ("background", 1);
+    const int v = TitMaxProcessor::settingInt ("background", 1); bgVer = v;
     bg = v == 1 ? juce::ImageCache::getFromMemory (BinaryData::bg_v1_jpg, BinaryData::bg_v1_jpgSize)
                 : juce::ImageCache::getFromMemory (BinaryData::bg_v2_jpg, BinaryData::bg_v2_jpgSize);
     repaint();
@@ -185,7 +185,8 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0x00000000)); g.fillAll();
     auto box = [&] (juce::Rectangle<int> r, const char* title)
     {
-                g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f);
+        if (bgVer != 2) { g.setColour (juce::Colour (0x42000000)); g.fillRoundedRectangle (r.toFloat(), 10.f); }   // v1 igual que siempre; v2 con cajones transparentes (solo borde)
+        g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f);
         if (title[0] != 0) { g.setColour (kPink); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (title, r.getX() + 14, r.getY() + 6, r.getWidth() - 28, 16, juce::Justification::centredLeft); }
     };
     box (headerArea, ""); box (panelLevel, "LEVEL"); box (panelTime, "TIMING"); box (panelChar, "CHARACTER"); box (meterArea, "METERS"); box (hintArea, "");
