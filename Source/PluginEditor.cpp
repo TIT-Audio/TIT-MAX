@@ -17,7 +17,7 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     laf.setColour (juce::PopupMenu::highlightedBackgroundColourId, kPink.withAlpha (0.6f));
     laf.setColour (juce::TextButton::buttonColourId, juce::Colour (0xcc101014)); laf.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     setLookAndFeel (&laf);
-    setResizable (true, true); setResizeLimits (760, 480, 1500, 900); setSize (900, 580);
+    setResizable (true, true); setResizeLimits (880, 560, 1500, 900); setSize (900, 580);
     addKnob (gain, "gain", "GAIN", " dB", 1, "GAIN: sube el nivel que entra al limitador. Cuanto mas subes, mas limita y mas fuerte suena.");
     addKnob (ceil, "ceiling", "CEILING", " dB", 2, "CEILING: nivel maximo de salida. Ningun pico pasa de aqui (se suele dejar en -0.1 o -1 dB).");
     addKnob (upward, "upward", "UPWARD", " dB", 1, "UPWARD: ademas de limitar los picos, sube las partes flojas. Da mas cuerpo sin subir los picos.");
@@ -187,9 +187,22 @@ void TitMaxEditor::paint (juce::Graphics& g)
     {
         if (bgVer != 2) { g.setColour (juce::Colour (0x42000000)); g.fillRoundedRectangle (r.toFloat(), 10.f); }   // v1 igual que siempre; v2 con cajones transparentes (solo borde)
         g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f);
+        if (title[0] != 0 && bgVer == 2) { g.setColour (juce::Colour (0x88000000)); g.fillRoundedRectangle ((float) r.getX() + 10.f, (float) r.getY() + 4.f, (float) juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (12.f, juce::Font::bold)), title) + 12.f, 18.f, 6.f); }
         if (title[0] != 0) { g.setColour (kPink); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (title, r.getX() + 14, r.getY() + 6, r.getWidth() - 28, 16, juce::Justification::centredLeft); }
     };
     box (headerArea, ""); box (panelLevel, "LEVEL"); box (panelTime, "TIMING"); box (panelChar, "CHARACTER"); box (meterArea, "METERS"); box (hintArea, "");
+    if (bgVer == 2)   // fondo v2: una sombra suave detras de cada texto para que se lea sobre la imagen (el resto de la imagen queda a la vista)
+    {
+        g.setColour (juce::Colour (0x88000000));
+        auto pill = [&] (juce::Rectangle<int> r) { g.fillRoundedRectangle (r.toFloat().expanded (2.f, 1.f), 6.f); };
+        auto lab = [&] (juce::Label& l) { const int w = juce::GlyphArrangement::getStringWidthInt (l.getFont(), l.getText()) + 14; auto b = l.getBounds();
+            pill (l.getJustificationType().testFlags (juce::Justification::horizontallyCentred) ? b.withSizeKeepingCentre (w, b.getHeight()) : b.withWidth (w)); };
+        for (auto* k : { &gain, &ceil, &upward, &look, &attack, &release }) lab (k->l);
+        for (auto* l : { &lStyle, &lOs, &lDither }) lab (*l);
+        for (auto* t : { &autoRel, &tp, &unity, &delta, &link }) pill (t->getBounds().withWidth (juce::jmin (t->getWidth(), juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (14.f)), t->getButtonText()) + 40)));
+        pill (juce::Rectangle<int> (headerArea.getX() + 8, headerArea.getY() + 6, 270, headerArea.getHeight() - 12));
+        g.setColour (juce::Colour (0x66000000)); g.fillRoundedRectangle (meterArea.toFloat(), 10.f); g.fillRoundedRectangle (hintArea.toFloat(), 10.f);
+    }
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (24.f, juce::Font::bold)); g.drawText ("TIT MAX", headerArea.getX() + 16, headerArea.getY(), 160, headerArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("True peak limiter", headerArea.getX() + 130, headerArea.getY() + 4, 220, headerArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (hintText.isEmpty() ? 0.55f : 0.95f)); g.setFont (juce::FontOptions (13.f));
