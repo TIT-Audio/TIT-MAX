@@ -71,7 +71,7 @@ void TitMaxEditor::refreshPresetButton()
 
 void TitMaxEditor::showPresetMenu()
 {
-    juce::PopupMenu m; const auto names = TitMaxProcessor::listPresets(), sp = TitMaxProcessor::startupName();
+    juce::PopupMenu m; const juce::StringArray names = TitMaxProcessor::listPresets(); const juce::String sp = TitMaxProcessor::startupName();
     m.addItem (1, "Guardar como...");
     m.addSeparator();
     for (int i = 0; i < names.size(); ++i) m.addItem (100 + i, names[i], true, names[i] == presetName);
