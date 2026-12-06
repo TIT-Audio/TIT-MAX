@@ -10,15 +10,15 @@ namespace titmax {
 
 enum Style { Transparent=0, Punchy, Dynamic, Allround, Aggressive, Modern, NumStyles };
 
-// Release medido sobre rafagas de 5-500 ms (2 etapas exponenciales en dB + hold): w = peso de la etapa rapida, ms
-struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; float hold=0.f; float holdFix=0.f; };
+// Release medido sobre rafagas de 5-500 ms (2 etapas exponenciales en dB + ventana de sostenido de la etapa lenta): w = peso de la etapa rapida, ms
+struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; float hold=0.f; float holdFix=0.f; float susMs=0.f; float tauSLong=0.f; float tcMs=0.f; };
 static const StyleDef kStyles[NumStyles] = {
-    /*Transparent*/ {0.019f,  61.3f, 171.4f, 0.16f,  99.2f},
-    /*Punchy*/      {0.194f,  47.8f, 509.9f, 0.16f,  88.6f},
-    /*Dynamic*/     {0.094f,   5.6f,  85.5f, 0.16f,  17.7f},
-    /*Allround*/    {0.042f, 207.9f, 313.0f, 0.16f, 101.8f, 0.f, 90.f},
-    /*Aggressive*/  {0.000f, 155.1f, 236.1f, 0.16f,  28.8f, 30.f, 6.f},  // + hold adaptativo (max 30 ms): los graves no se modulan
-    /*Modern*/      {0.016f,  96.9f, 445.8f, 0.16f,  85.2f},
+    /*Transparent*/ {0.019f,  63.8f, 194.4f, 0.16f,  96.6f,  0.f, 0.f, 6.f},
+    /*Punchy*/      {0.231f,  35.4f, 527.4f, 0.16f,  81.2f,  0.f, 0.f, 3.f},
+    /*Dynamic*/     {0.089f,   8.0f, 100.4f, 0.16f,  15.9f,  0.f, 0.f, 6.f},
+    /*Allround*/    {0.295f, 331.8f,  32.1f, 0.16f,  62.2f,  0.f, 0.f,  0.06f, 337.5f, 225.1f},
+    /*Aggressive*/  {0.098f, 406.2f,  28.2f, 0.16f,  38.6f, 30.f, 0.f, 12.2f, 359.7f,  94.3f},  // + hold adaptativo (max 30 ms): los graves no se modulan
+    /*Modern*/      {0.017f, 108.2f, 514.0f, 0.16f,  54.0f,  0.f, 0.f, 6.f},
 };
 
 struct Params {
@@ -33,6 +33,8 @@ struct Params {
     bool  delta = false;       // solo lo que quita el limitador
     bool  link = true;         // canales vinculados (true) o independientes
     int   dither = 0;          // 0 off, 1 = 16 bit, 2 = 24 bit
+    float tauSLongTest = -1.f, tcTest = -1.f;   // test: release lento tras limitacion sostenida (ms) y su constante de carga (ms)
+    float susTest = -1.f;       // test: ventana de sostenido de la etapa lenta (ms); <0 = la del estilo
     float hfMs = -1.f;         // test: hold fijo tras limitar (ms); <0 = el del estilo
     float holdMs = 0.f;        // mantiene la ganancia tras un pico (evita modular los graves)
     float cw=-1, ctf=0, cts=0, cas=0; // solo pruebas: sustituye la definicion del estilo
@@ -101,12 +103,16 @@ public:
         minGap = std::max(4,(int)std::lround(0.0003*fs));
         holdN = (int)std::lround((p.holdMs>0.f ? p.holdMs : (p.cw<0 ? s.hold : 0.f))*0.001*fs);
         holdFixN = (int)std::lround((p.hfMs>=0.f ? p.hfMs : s.holdFix)*0.001*fs);
+        susN = (int)std::lround((p.susTest>=0.f ? p.susTest : s.susMs)*0.001*fs);
+        { const float tl=(p.tauSLongTest>=0.f? p.tauSLongTest : s.tauSLong), tc=(p.tcTest>=0.f? p.tcTest : s.tcMs);
+          useLong = tl>0.f && tc>0.f; kSL = 1.f-std::exp(-1.f/(float)(std::max(0.05f,tl*scale)*0.001*fs)); kC = useLong? 1.f-std::exp(-1.f/(float)(tc*0.001*fs)) : 0.f; }
+        { const size_t C=(size_t)std::lround(0.1*fs)+16; if(dqV.size()!=C){ dqV.assign(C,0.f); dqI.assign(C,0); dqH=0; dqC=0; } }
         gIn = std::pow(10.f,p.gainDb/20.f); ceil = std::pow(10.f,p.ceilingDb/20.f);
     }
     int latency() const { return total; }
     void reset(){
         for(auto& d:delay) std::fill(d.begin(),d.end(),0.f); std::fill(tbuf.begin(),tbuf.end(),1.f); std::fill(gbuf.begin(),gbuf.end(),1.f); std::fill(maHist.begin(),maHist.end(),1.f);
-        wp=0; tw=0; gw=0; mh=0; holdC=0; hfC=0; sinceEv=sinceStart=gap1=gap2=0; rf=rs=0.f; slow=0.f; ma=1.f; envUp=0.f; upG=0.f; grLast=0.f;
+        wp=0; tw=0; gw=0; mh=0; holdC=0; hfC=0; dqH=dqC=0; dqPos=0; cSus=0.f; sinceEv=sinceStart=gap1=gap2=0; rf=rs=0.f; slow=0.f; ma=1.f; envUp=0.f; upG=0.f; grLast=0.f;
         for(auto& t:tps) t.prepare(t.N);
     }
     float lastGainReductionDb() const { return grLast; }
@@ -152,7 +158,10 @@ public:
             if (holdC > 0 || hf) { if (holdC > 0) --holdC; rf = std::min(cap, rf); }
             else rf = std::min(cap, rf + (0.f-rf)*kF);
             // etapa lenta: baja con su propio ataque (los golpes cortos no la hunden), sube con su release
-            if (cap < rs) rs = rs + (cap-rs)*kAs; else if (hf || holdC > 0) rs = std::min(cap, rs); else rs = std::min(0.f, rs + (0.f-rs)*kS);
+            const float capS = slideMax(cap);
+            if (capS < rs) rs = rs + (capS-rs)*kAs; else if (hf || holdC > 0) rs = std::min(cap, rs);
+            else { const float kk = useLong ? kS + (kSL-kS)*cSus : kS; rs = std::min(0.f, rs + (0.f-rs)*kk); }
+            if (useLong) cSus += ((capS < -0.5f ? 1.f : 0.f) - cSus)*kC;
             float gDb = std::min(cap, wFast*rf + (1.f-wFast)*rs);
             float g0 = std::pow(10.f,gDb/20.f);
             grLast = -gDb;
@@ -181,6 +190,13 @@ private:
     }
     Params p; double fs=48000; int nch=2, look=8, maxLook=240, total=8, wp=0, tw=0, mh=0, gw=0;
     std::vector<TruePeak> tps; std::vector<std::vector<float>> delay; std::vector<float> tbuf,mbuf,maHist,gbuf;
+    bool useLong=false; float kSL=0.f,kC=0.f,cSus=0.f; int susN=0; std::vector<float> dqV; std::vector<long long> dqI; int dqH=0, dqC=0; long long dqPos=0;
+    // maximo deslizante de cap (la menor reduccion de los ultimos susN): solo la limitacion SOSTENIDA carga la etapa lenta
+    float slideMax(float v){ if(susN<=0) return v; const int C=(int)dqV.size();
+        while(dqC>0 && dqV[(size_t)((dqH+dqC-1)%C)] <= v) --dqC;
+        dqV[(size_t)((dqH+dqC)%C)]=v; dqI[(size_t)((dqH+dqC)%C)]=dqPos; ++dqC;
+        while(dqC>1 && dqI[(size_t)dqH] <= dqPos-susN){ dqH=(dqH+1)%C; --dqC; }
+        ++dqPos; return dqV[(size_t)dqH]; }
     int holdFixN=0, hfC=0; int holdN=0, holdC=0, sinceEv=0, sinceStart=0, gap1=0, gap2=0, minGap=48; float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
 };
 
