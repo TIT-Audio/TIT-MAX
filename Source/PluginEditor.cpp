@@ -47,12 +47,52 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     hints.push_back ({ &link, "CHANNEL LINK: encendido = los dos canales se limitan por igual (no se mueve la imagen estereo). Apagado = cada canal limita por separado. Por defecto en ajustes." });
     hints.push_back ({ &dither, "DITHER: ruido muy suave al final para pasar a 16 o 24 bits sin distorsion de cuantizacion. Dejalo en Off salvo que vayas a exportar a esa profundidad." });
     hints.push_back ({ &delta, "DELTA: escuchas solo lo que el limitador esta quitando. Util para ver si destroza algo." });
+    for (auto* b : { &bAB, &bCopy, &bPaste, &bPreset }) addAndMakeVisible (*b);
+    bAB.setButtonText (proc.curSlot == 0 ? "A" : "B");
+    bAB.onClick = [this] { proc.switchAB(); bAB.setButtonText (proc.curSlot == 0 ? "A" : "B"); };
+    bCopy.onClick = [this] { if (auto x = proc.apvts.copyState().createXml()) juce::SystemClipboard::copyTextToClipboard ("TITMAX\n" + x->toString()); };
+    bPaste.onClick = [this] { const auto t = juce::SystemClipboard::getTextFromClipboard(); if (t.startsWith ("TITMAX")) if (auto x = juce::XmlDocument::parse (t.fromFirstOccurrenceOf ("\n", false, false))) proc.applyXml (*x); };
+    bPreset.onClick = [this] { showPresetMenu(); };
+    hints.push_back ({ &bAB, "A/B: dos ajustes para comparar. Pincha para pasar de uno a otro; al empezar, B es una copia de A." });
+    hints.push_back ({ &bCopy, "COPIAR: copia todos los ajustes (sirve para pegarlos en otra instancia de TIT MAX)." });
+    hints.push_back ({ &bPaste, "PEGAR: pone los ajustes copiados en esta instancia." });
+    hints.push_back ({ &bPreset, "PRESETS: cargar, guardar, borrar y elegir con cual arranca TIT MAX." });
+    refreshPresetButton();
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
     hints.push_back ({ &settings, "AJUSTES: fondo, true peak y channel link por defecto al abrir una instancia nueva." });
     hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
     addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
     loadBackground(); startTimerHz (30);
+}
+
+void TitMaxEditor::refreshPresetButton()
+{ bPreset.setButtonText (presetName.isNotEmpty() ? presetName : "Preset"); resized(); }
+
+void TitMaxEditor::showPresetMenu()
+{
+    juce::PopupMenu m; const auto names = TitMaxProcessor::listPresets(), sp = TitMaxProcessor::startupName();
+    m.addItem (1, "Guardar como...");
+    m.addSeparator();
+    for (int i = 0; i < names.size(); ++i) m.addItem (100 + i, names[i], true, names[i] == presetName);
+    juce::PopupMenu del, st;
+    for (int i = 0; i < names.size(); ++i) { del.addItem (300 + i, names[i]); st.addItem (500 + i, names[i], true, names[i] == sp); }
+    m.addSeparator(); m.addSubMenu ("Borrar", del, names.size() > 0); st.addSeparator (); st.addItem (2, "Valores de fabrica", true, sp.isEmpty()); m.addSubMenu ("Arrancar con", st);
+    juce::Component::SafePointer<TitMaxEditor> sf (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bPreset), [sf, names] (int r)
+    {
+        if (sf == nullptr || r == 0) return;
+        if (r == 1)
+        {
+            auto* w = new juce::AlertWindow ("Guardar preset", "Nombre:", juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("n", sf->presetName); w->addButton ("Guardar", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([sf, w] (int res) { if (res == 1 && sf != nullptr) { auto n = w->getTextEditorContents ("n").trim(); if (sf->proc.savePreset (n)) { sf->presetName = n; sf->refreshPresetButton(); } } }), true);
+        }
+        else if (r >= 100 && r < 300) { if (sf->proc.loadPreset (names[r - 100])) { sf->presetName = names[r - 100]; sf->refreshPresetButton(); } }
+        else if (r >= 300 && r < 500) { TitMaxProcessor::deletePreset (names[r - 300]); if (sf->presetName == names[r - 300]) { sf->presetName = {}; sf->refreshPresetButton(); } if (TitMaxProcessor::startupName() == names[r - 300]) TitMaxProcessor::setStartupName ({}); }
+        else if (r >= 500) TitMaxProcessor::setStartupName (names[r - 500]);
+        else if (r == 2) TitMaxProcessor::setStartupName ({});
+    });
 }
 
 void TitMaxEditor::setHint (juce::Component* c)
@@ -165,7 +205,10 @@ void TitMaxEditor::resized()
 {
     auto r = getLocalBounds().reduced (14);
     headerArea = r.removeFromTop (44); r.removeFromTop (8);
-    settings.setBounds (headerArea.removeFromRight (50).reduced (6, 8)); headerArea.setWidth (getWidth() - 28);
+    settings.setBounds (headerArea.removeFromRight (50).reduced (6, 8));
+    { auto hb = headerArea.withTrimmedLeft (320).reduced (0, 9); const int pw = juce::jlimit (60, 160, juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (13.f)), bPreset.getButtonText()) + 22);
+      bPreset.setBounds (hb.removeFromRight (pw)); hb.removeFromRight (6); bPaste.setBounds (hb.removeFromRight (56)); hb.removeFromRight (6); bCopy.setBounds (hb.removeFromRight (62)); hb.removeFromRight (6); bAB.setBounds (hb.removeFromRight (36)); }
+    headerArea.setWidth (getWidth() - 28);
     hintArea = r.removeFromBottom (36); r.removeFromBottom (8);
     meterArea = r.removeFromRight (190); r.removeFromRight (10);
     meterHit.setBounds (meterArea);

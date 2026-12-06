@@ -8,8 +8,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMaxProcessor::layout()
     auto fl = [] (float a, float b, float step, float skew) { NormalisableRange<float> r (a, b, step); r.setSkewForCentre (skew); return r; };
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "gain", 1 }, "Gain", NormalisableRange<float> (0.f, 30.f, 0.01f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "ceiling", 1 }, "Ceiling", NormalisableRange<float> (-30.f, 0.f, 0.01f), -0.1f));
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Style", StringArray { "Clear", "Snap", "Flow", "Versatile", "Heavy", "Current" }, 4));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "look", 1 }, "Lookahead", fl (0.f, 5.f, 0.01f, 0.5f), 0.16f));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Style", StringArray { "Clear", "Snap", "Flow", "Versatile", "Heavy", "Current" }, 0));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "look", 1 }, "Lookahead", fl (0.f, 5.f, 0.01f, 0.5f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "attack", 1 }, "Attack", fl (0.f, 10000.f, 0.01f, 50.f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "release", 1 }, "Release", fl (0.f, 10000.f, 0.1f, 300.f), 0.f));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autorel", 1 }, "Auto release", false));
@@ -44,7 +44,35 @@ void TitMaxProcessor::setSettingInt (const juce::String& key, int v)
 
 TitMaxProcessor::TitMaxProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true).withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "TITMAX", layout()) {}
+      apvts (*this, nullptr, "TITMAX", layout())
+{ const auto sp = startupName(); if (sp.isNotEmpty()) loadPreset (sp); }
+
+juce::File TitMaxProcessor::presetDir()
+{ auto d = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("TIT Audio").getChildFile ("TITMAX presets"); d.createDirectory(); return d; }
+juce::StringArray TitMaxProcessor::listPresets()
+{ juce::StringArray r; for (auto& f : presetDir().findChildFiles (juce::File::findFiles, false, "*.xml")) r.add (f.getFileNameWithoutExtension()); r.sort (true); return r; }
+bool TitMaxProcessor::savePreset (const juce::String& name)
+{
+    const auto nm = juce::File::createLegalFileName (name.trim()); if (nm.isEmpty()) return false;
+    auto x = apvts.copyState().createXml(); if (x == nullptr) return false;
+    return presetDir().getChildFile (nm + ".xml").replaceWithText (x->toString());
+}
+bool TitMaxProcessor::loadPreset (const juce::String& name)
+{
+    auto f = presetDir().getChildFile (juce::File::createLegalFileName (name) + ".xml"); if (! f.existsAsFile()) return false;
+    if (auto x = juce::XmlDocument::parse (f)) return applyXml (*x);
+    return false;
+}
+bool TitMaxProcessor::deletePreset (const juce::String& name) { return presetDir().getChildFile (juce::File::createLegalFileName (name) + ".xml").deleteFile(); }
+bool TitMaxProcessor::applyXml (const juce::XmlElement& x)
+{ if (! x.hasTagName (apvts.state.getType())) return false; apvts.replaceState (juce::ValueTree::fromXml (x)); return true; }
+juce::String TitMaxProcessor::startupName()
+{ auto f = settingsFile().getSiblingFile ("TITMAX.startup"); return f.existsAsFile() ? f.loadFileAsString().trim() : juce::String(); }
+void TitMaxProcessor::setStartupName (const juce::String& n)
+{ auto f = settingsFile().getSiblingFile ("TITMAX.startup"); f.getParentDirectory().createDirectory(); if (n.isEmpty()) f.deleteFile(); else f.replaceWithText (n); }
+void TitMaxProcessor::switchAB()
+{ slotState[curSlot] = apvts.copyState(); curSlot ^= 1; if (slotState[curSlot].isValid()) apvts.replaceState (slotState[curSlot].createCopy()); else slotState[curSlot] = apvts.copyState(); }
+
 
 titmax::Params TitMaxProcessor::readParams() const
 {

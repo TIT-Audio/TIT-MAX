@@ -30,6 +30,10 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     // Ajustes globales (fondo, true peak de arranque) en un archivo de texto del usuario
     static juce::File settingsFile();
+    static juce::File presetDir(); static juce::StringArray listPresets();
+    bool savePreset (const juce::String& name); bool loadPreset (const juce::String& name); static bool deletePreset (const juce::String& name);
+    bool applyXml (const juce::XmlElement& x); static juce::String startupName(); static void setStartupName (const juce::String& n);
+    void switchAB(); int curSlot = 0; juce::ValueTree slotState[2];
     static int  settingInt (const juce::String& key, int def);
     static void setSettingInt (const juce::String& key, int v);
 
