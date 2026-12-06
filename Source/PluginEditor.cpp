@@ -23,7 +23,7 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     addKnob (upward, "upward", "UPWARD", " dB", 1, "UPWARD: ademas de limitar los picos, sube las partes flojas. Da mas cuerpo sin subir los picos.");
     addKnob (look, "look", "LOOKAHEAD", " ms", 2, "LOOKAHEAD: el limitador mira hacia delante. Mas tiempo = mas suave y transparente, pero mas latencia.");
     addKnob (attack, "attack", "ATTACK", " ms", 2, "ATTACK: lo rapido que baja el nivel cuando llega un pico. 0 = lo mas rapido posible.");
-    addKnob (release, "release", "RELEASE", " ms", 0, "RELEASE: lo rapido que el nivel vuelve a subir tras un pico. Corto = mas fuerte; largo = mas natural.");
+    addKnob (release, "release", "RELEASE", " ms", 0, "RELEASE: lo rapido que el nivel vuelve a subir tras un pico. En 0 es el mas rapido. Corto = mas fuerte; largo = mas natural. Con AUTO RELEASE activado no se usa.");
     for (auto* c : { &style, &os, &dither }) addAndMakeVisible (*c);
     for (auto* l : { &lStyle, &lOs, &lDither }) { l->setJustificationType (juce::Justification::centredLeft); l->setColour (juce::Label::textColourId, juce::Colours::white); l->setFont (juce::FontOptions (12.f, juce::Font::bold)); addAndMakeVisible (*l); }
     lStyle.setText ("STYLE", juce::dontSendNotification); lOs.setText ("OVERSAMPLING", juce::dontSendNotification); lDither.setText ("DITHER", juce::dontSendNotification);
@@ -41,7 +41,7 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     deltaA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "delta", delta);
     hints.push_back ({ &style, "STYLE: el caracter del limitador. Clear = transparente, Snap = con pegada, Flow = dinamico, Versatile = para todo, Heavy = agresivo, Current = moderno." });
     hints.push_back ({ &os, "OVERSAMPLING: mas sobremuestreo detecta mejor los picos entre muestras, pero gasta mas CPU." });
-    hints.push_back ({ &autoRel, "AUTO RELEASE: el release se adapta solo a la musica. Si lo activas, el knob RELEASE no hace falta." });
+    hints.push_back ({ &autoRel, "AUTO RELEASE: el release se adapta solo a la musica. Si lo activas, el knob RELEASE no se usa; desactivado, el knob manda (0 = lo mas rapido)." });
     hints.push_back ({ &tp, "TRUE PEAK: vigila tambien los picos que aparecen al convertir a analogico o a MP3, para que no pasen del ceiling." });
     hints.push_back ({ &unity, "1:1: compensa la ganancia para que oigas el limitador al mismo volumen que la entrada y compares justo." });
     hints.push_back ({ &link, "CHANNEL LINK: encendido = los dos canales se limitan por igual (no se mueve la imagen estereo). Apagado = cada canal limita por separado. Por defecto en ajustes." });
