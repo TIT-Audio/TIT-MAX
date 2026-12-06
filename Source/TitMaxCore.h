@@ -11,14 +11,14 @@ namespace titmax {
 enum Style { Transparent=0, Punchy, Dynamic, Allround, Aggressive, Modern, NumStyles };
 
 // Release medido sobre rafagas de 5-500 ms (2 etapas exponenciales en dB + ventana de sostenido de la etapa lenta): w = peso de la etapa rapida, ms
-struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; float hold=0.f; float holdFix=0.f; float susMs=0.f; float tauSLong=0.f; float tcMs=0.f; };
+struct StyleDef { float w, tauFast, tauSlow; float defLookMs; float atkSlow; float hold=0.f; float holdFix=0.f; float susMs=0.f; float tauSLong=0.f; float tcMs=0.f; float dz=0.f; };
 static const StyleDef kStyles[NumStyles] = {
-    /*Transparent*/ {0.019f,  63.8f, 194.4f, 0.16f,  96.6f,  0.f, 0.f, 6.f},
-    /*Punchy*/      {0.231f,  35.4f, 527.4f, 0.16f,  81.2f,  0.f, 0.f, 3.f},
-    /*Dynamic*/     {0.089f,   8.0f, 100.4f, 0.16f,  15.9f,  0.f, 0.f, 6.f},
-    /*Allround*/    {0.295f, 331.8f,  32.1f, 0.16f,  62.2f,  0.f, 0.f,  0.06f, 337.5f, 225.1f},
-    /*Aggressive*/  {0.098f, 406.2f,  28.2f, 0.16f,  38.6f, 30.f, 0.f, 12.2f, 359.7f,  94.3f},  // + hold adaptativo (max 30 ms): los graves no se modulan
-    /*Modern*/      {0.017f, 108.2f, 514.0f, 0.16f,  54.0f,  0.f, 0.f, 6.f},
+    /*Transparent*/ {0.306f, 69.952f, 170.619f, 0.16f, 60.456f, 0.f, 0.f, 5.668f, 1063.88f, 138.291f, 0.286f},
+    /*Punchy*/      {0.21f, 53.784f, 367.618f, 0.16f, 67.287f, 0.f, 0.008f, 0.034f, 1376.88f, 155.789f, 0.278f},
+    /*Dynamic*/     {0.277f, 25.947f, 67.822f, 0.16f, 7.288f, 0.f, 0.001f, 1.016f, 766.472f, 137.239f, 0.21f},
+    /*Allround*/    {0.047f, 577.066f, 164.45f, 0.16f, 38.356f, 0.f, 0.026f, 0.002f, 683.752f, 253.33f, 0.217f},
+    /*Aggressive*/  {0.002f, 575.673f, 39.994f, 0.16f, 28.256f, 30.f, 0.388f, 8.011f, 1303.39f, 350.144f, 0.633f},  // + hold adaptativo (max 30 ms): los graves no se modulan
+    /*Modern*/      {0.175f, 224.453f, 717.261f, 0.16f, 88.783f, 0.f, 0.007f, 0.206f, 799.549f, 92.018f, 0.32f},
 };
 
 struct Params {
@@ -35,6 +35,7 @@ struct Params {
     int   dither = 0;          // 0 off, 1 = 16 bit, 2 = 24 bit
     float tauSLongTest = -1.f, tcTest = -1.f;   // test: release lento tras limitacion sostenida (ms) y su constante de carga (ms)
     float susTest = -1.f;       // test: ventana de sostenido de la etapa lenta (ms); <0 = la del estilo
+    float dzTest = -1.f;       // test: zona muerta de la reduccion (dB); <0 = la del estilo
     float hfMs = -1.f;         // test: hold fijo tras limitar (ms); <0 = el del estilo
     float holdMs = 0.f;        // mantiene la ganancia tras un pico (evita modular los graves)
     float cw=-1, ctf=0, cts=0, cas=0; // solo pruebas: sustituye la definicion del estilo
@@ -102,6 +103,7 @@ public:
         kAtk = p.attackMs>0 ? std::exp(-1.f/(float)(p.attackMs*0.001*fs)) : 0.f;
         minGap = std::max(4,(int)std::lround(0.0003*fs));
         holdN = (int)std::lround((p.holdMs>0.f ? p.holdMs : (p.cw<0 ? s.hold : 0.f))*0.001*fs);
+        dzD = (p.dzTest>=0.f ? p.dzTest : s.dz);
         holdFixN = (int)std::lround((p.hfMs>=0.f ? p.hfMs : s.holdFix)*0.001*fs);
         susN = (int)std::lround((p.susTest>=0.f ? p.susTest : s.susMs)*0.001*fs);
         { const float tl=(p.tauSLongTest>=0.f? p.tauSLongTest : s.tauSLong), tc=(p.tcTest>=0.f? p.tcTest : s.tcMs);
@@ -163,6 +165,7 @@ public:
             else { const float kk = useLong ? kS + (kSL-kS)*cSus : kS; rs = std::min(0.f, rs + (0.f-rs)*kk); }
             if (useLong) cSus += ((capS < -0.5f ? 1.f : 0.f) - cSus)*kC;
             float gDb = std::min(cap, wFast*rf + (1.f-wFast)*rs);
+            if (dzD > 0.f) { float x = -gDb; x = x < dzD ? 0.f : (x < 2.f*dzD ? (x-dzD)*2.f : x); gDb = std::min(cap, -x); }   // sin reduccion residual diminuta entre picos
             float g0 = std::pow(10.f,gDb/20.f);
             grLast = -gDb;
             gbuf[(size_t)gw]=g0; gw=(gw+1)%NB;
@@ -197,7 +200,7 @@ private:
         dqV[(size_t)((dqH+dqC)%C)]=v; dqI[(size_t)((dqH+dqC)%C)]=dqPos; ++dqC;
         while(dqC>1 && dqI[(size_t)dqH] <= dqPos-susN){ dqH=(dqH+1)%C; --dqC; }
         ++dqPos; return dqV[(size_t)dqH]; }
-    int holdFixN=0, hfC=0; int holdN=0, holdC=0, sinceEv=0, sinceStart=0, gap1=0, gap2=0, minGap=48; float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
+    int holdFixN=0, hfC=0; float dzD=0.f; int holdN=0, holdC=0, sinceEv=0, sinceStart=0, gap1=0, gap2=0, minGap=48; float kAs=0.02f,kF=0.01f,kS=0.001f,wFast=0.5f,kAtk=0.f,gIn=1.f,ceil=1.f,rf=0,rs=0,slow=0,ma=1,envUp=0,upG=0,grLast=0;
 };
 
 
