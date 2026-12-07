@@ -59,11 +59,44 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     hints.push_back ({ &bPreset, "PRESETS: cargar, guardar, borrar y elegir con cual arranca TIT MAX." });
     refreshPresetButton();
     addAndMakeVisible (settings); settings.onClick = [this] { showSettings(); };
-    hints.push_back ({ &settings, "AJUSTES: fondo, true peak y channel link por defecto al abrir una instancia nueva." });
+    hints.push_back ({ &settings, "AJUSTES: fondo, true peak y channel link por defecto al abrir una instancia nueva, e idioma de las ayudas." });
     hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
     addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
     loadBackground(); startTimerHz (30);
+}
+
+static bool isEn() { return TitMaxProcessor::settingInt ("lang", 0) == 1; }
+static juce::String tr (const char* es, const char* en) { return juce::String::fromUTF8 (isEn() ? en : es); }
+
+// textos de ayuda en ingles (clave = lo que va antes de ": " en el texto en espanol)
+static juce::String enHint (const juce::String& es)
+{
+    static const struct { const char* key; const char* en; } T[] = {
+        { "GAIN", "GAIN: raises the level going into the limiter. The more you push, the more it limits and the louder it sounds." },
+        { "CEILING", "CEILING: maximum output level. No peak goes above it (usually left at -0.1 or -1 dB)." },
+        { "UPWARD", "UPWARD: besides limiting the peaks, it raises the quiet parts. Adds body without raising the peaks." },
+        { "LOOKAHEAD", "LOOKAHEAD: the limiter looks ahead. More time = smoother and more transparent, but more latency." },
+        { "ATTACK", "ATTACK: how fast the level comes down when a peak arrives. 0 = as fast as possible." },
+        { "RELEASE", "RELEASE: how fast the level comes back up after a peak. 0 is the fastest. Short = louder; long = more natural. Not used when AUTO RELEASE is on." },
+        { "STYLE", "STYLE: the limiter's character. Clear = transparent, Snap = punchy, Flow = dynamic, Versatile = all-round, Heavy = aggressive, Current = modern." },
+        { "OVERSAMPLING", "OVERSAMPLING: more oversampling catches inter-sample peaks better, but uses more CPU." },
+        { "AUTO RELEASE", "AUTO RELEASE: the release adapts to the music by itself. When on, the RELEASE knob is not used; when off, the knob decides (0 = fastest)." },
+        { "TRUE PEAK", "TRUE PEAK: also catches the peaks that appear when converting to analog or MP3, so they do not go over the ceiling." },
+        { "1:1", "1:1: compensates the gain so you hear the limiter at the same volume as the input and can compare fairly." },
+        { "CHANNEL LINK", "CHANNEL LINK: on = both channels are limited equally (the stereo image does not move). Off = each channel limits on its own. The default for new instances is set in Settings." },
+        { "DITHER", "DITHER: very soft noise at the end to convert to 16 or 24 bits without quantization distortion. Leave it Off unless you are exporting at that depth." },
+        { "DELTA", "DELTA: you hear only what the limiter is removing. Useful to check whether it is wrecking something." },
+        { "A/B", "A/B: two settings to compare. Click to switch between them; at the start, B is a copy of A." },
+        { "COPIAR", "COPY: copies all settings (you can paste them into another TIT MAX instance)." },
+        { "PEGAR", "PASTE: applies the copied settings to this instance." },
+        { "PRESETS", "PRESETS: load, save, delete and choose which one TIT MAX starts with." },
+        { "AJUSTES", "SETTINGS: background, default true peak and channel link for new instances, and help language." },
+        { "MEDIDORES", "METERS: click and drag up or down to raise or lower the threshold and the ceiling together (the same limiting, more or less level). With Shift, finer." },
+    };
+    const juce::String key = es.upToFirstOccurrenceOf (": ", false, false);
+    for (auto& e : T) if (key == e.key) return juce::String::fromUTF8 (e.en);
+    return es;
 }
 
 void TitMaxEditor::refreshPresetButton()
@@ -72,20 +105,20 @@ void TitMaxEditor::refreshPresetButton()
 void TitMaxEditor::showPresetMenu()
 {
     juce::PopupMenu m; const juce::StringArray names = TitMaxProcessor::listPresets(); const juce::String sp = TitMaxProcessor::startupName();
-    m.addItem (1, "Guardar como...");
+    m.addItem (1, tr ("Guardar como...", "Save as..."));
     m.addSeparator();
     for (int i = 0; i < names.size(); ++i) m.addItem (100 + i, names[i], true, names[i] == presetName);
     juce::PopupMenu del, st;
     for (int i = 0; i < names.size(); ++i) { del.addItem (300 + i, names[i]); st.addItem (500 + i, names[i], true, names[i] == sp); }
-    m.addSeparator(); m.addSubMenu ("Borrar", del, names.size() > 0); st.addSeparator (); st.addItem (2, "Valores de fabrica", true, sp.isEmpty()); m.addSubMenu ("Arrancar con", st);
+    m.addSeparator(); m.addSubMenu (tr ("Borrar", "Delete"), del, names.size() > 0); st.addSeparator (); st.addItem (2, tr ("Valores de fabrica", "Factory settings"), true, sp.isEmpty()); m.addSubMenu (tr ("Arrancar con", "Start with"), st);
     juce::Component::SafePointer<TitMaxEditor> sf (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bPreset), [sf, names] (int r)
     {
         if (sf == nullptr || r == 0) return;
         if (r == 1)
         {
-            auto* w = new juce::AlertWindow ("Guardar preset", "Nombre:", juce::MessageBoxIconType::NoIcon);
-            w->addTextEditor ("n", sf->presetName); w->addButton ("Guardar", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            auto* w = new juce::AlertWindow (tr ("Guardar preset", "Save preset"), tr ("Nombre:", "Name:"), juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("n", sf->presetName); w->addButton (tr ("Guardar", "Save"), 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton (tr ("Cancelar", "Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
             w->enterModalState (true, juce::ModalCallbackFunction::create ([sf, w] (int res) { if (res == 1 && sf != nullptr) { auto n = w->getTextEditorContents ("n").trim(); if (sf->proc.savePreset (n)) { sf->presetName = n; sf->refreshPresetButton(); } } }), true);
         }
         else if (r >= 100 && r < 300) { if (sf->proc.loadPreset (names[r - 100])) { sf->presetName = names[r - 100]; sf->refreshPresetButton(); } }
@@ -100,6 +133,7 @@ void TitMaxEditor::setHint (juce::Component* c)
     juce::String t;
     for (; c != nullptr && c != this && t.isEmpty(); c = c->getParentComponent())
         for (auto& h : hints) if (h.first == c) { t = h.second; break; }
+    if (isEn() && t.isNotEmpty()) t = enHint (t);
     if (t != hintText) { hintText = t; repaint (hintArea); }
 }
 
@@ -127,12 +161,14 @@ void TitMaxEditor::loadBackground()
 void TitMaxEditor::showSettings()
 {
     juce::PopupMenu m;
-    const int v = TitMaxProcessor::settingInt ("background", 1), tpOn = TitMaxProcessor::settingInt ("truepeak", 1);
-    m.addSectionHeader ("Fondo");
-    m.addItem (1, "v1 (clasico)", true, v == 1); m.addItem (2, "v2 (neon)", true, v == 2);
-    m.addSeparator (); m.addSectionHeader ("Al abrir una instancia nueva");
-    m.addItem (3, "True peak encendido", true, tpOn != 0); m.addItem (4, "True peak apagado", true, tpOn == 0);
-    const int lk = TitMaxProcessor::settingInt ("chlink", 1); m.addItem (5, "Channel link encendido", true, lk != 0); m.addItem (6, "Channel link apagado", true, lk == 0);
+    const int v = TitMaxProcessor::settingInt ("background", 1), tpOn = TitMaxProcessor::settingInt ("truepeak", 1), lang = TitMaxProcessor::settingInt ("lang", 0);
+    m.addSectionHeader (tr ("Fondo", "Background"));
+    m.addItem (1, tr ("v1 (clasico)", "v1 (classic)"), true, v == 1); m.addItem (2, tr ("v2 (neon)", "v2 (neon)"), true, v == 2);
+    m.addSeparator (); m.addSectionHeader (tr ("Al abrir una instancia nueva", "When opening a new instance"));
+    m.addItem (3, tr ("True peak encendido", "True peak on"), true, tpOn != 0); m.addItem (4, tr ("True peak apagado", "True peak off"), true, tpOn == 0);
+    const int lk = TitMaxProcessor::settingInt ("chlink", 1); m.addItem (5, tr ("Channel link encendido", "Channel link on"), true, lk != 0); m.addItem (6, tr ("Channel link apagado", "Channel link off"), true, lk == 0);
+    m.addSeparator (); m.addSectionHeader (tr ("Idioma de las ayudas y menus", "Language of help texts and menus"));
+    m.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); m.addItem (8, "English", true, lang == 1);
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMaxProcessor::setSettingInt ("background", r); loadBackground(); }
@@ -140,6 +176,7 @@ void TitMaxEditor::showSettings()
         if (r == 4) TitMaxProcessor::setSettingInt ("truepeak", 0);
         if (r == 5) TitMaxProcessor::setSettingInt ("chlink", 1);
         if (r == 6) TitMaxProcessor::setSettingInt ("chlink", 0);
+        if (r == 7 || r == 8) { TitMaxProcessor::setSettingInt ("lang", r - 7); hintText = {}; repaint(); }
     });
 }
 
@@ -206,7 +243,7 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (24.f, juce::Font::bold)); g.drawText ("TIT MAX", headerArea.getX() + 16, headerArea.getY(), 160, headerArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("True peak limiter", headerArea.getX() + 130, headerArea.getY() + 4, 220, headerArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (hintText.isEmpty() ? 0.55f : 0.95f)); g.setFont (juce::FontOptions (13.f));
-    g.drawFittedText (hintText.isEmpty() ? juce::String ("Pasa el raton por un control para ver que hace.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
+    g.drawFittedText (hintText.isEmpty() ? tr ("Pasa el raton por un control para ver que hace.", "Hover over a control to see what it does.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
     smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grDb.load(), smGr - 0.8f); smGrL = juce::jmax (proc.grL.load(), smGrL - 0.8f); smGrR = juce::jmax (proc.grR.load(), smGrR - 0.8f);
     auto m = meterArea.reduced (8, 4); m.removeFromTop (18); const int w = m.getWidth() / 3;
     drawMeter (g, m.removeFromLeft (w), smIn, false, kBlue, "IN");
