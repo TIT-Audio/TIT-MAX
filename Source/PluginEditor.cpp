@@ -94,7 +94,7 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     loadBackground(); applyUiMode(); startTimerHz (30);
 }
 
-static bool isEn() { return TitMaxProcessor::settingInt ("lang", 0) == 1; }
+static bool isEn() { return TitMaxProcessor::settingInt ("lang", 1) == 1; }
 static juce::String tr (const char* es, const char* en) { return juce::String::fromUTF8 (isEn() ? en : es); }
 
 // textos de ayuda en ingles (clave = lo que va antes de ": " en el texto en espanol)
@@ -189,7 +189,7 @@ void TitMaxEditor::loadBackground()
 void TitMaxEditor::showSettings()
 {
     juce::PopupMenu m;
-    const int v = TitMaxProcessor::settingInt ("background", 1), tpOn = TitMaxProcessor::settingInt ("truepeak", 1), lang = TitMaxProcessor::settingInt ("lang", 0);
+    const int v = TitMaxProcessor::settingInt ("background", 1), tpOn = TitMaxProcessor::settingInt ("truepeak", 1), lang = TitMaxProcessor::settingInt ("lang", 1);
     {   juce::PopupMenu s;   // Interfaz
         s.addItem (200, tr ("Clasica", "Classic"), true, ! modern); s.addItem (201, tr ("Moderna (pantalla de ondas)", "Modern (waveform display)"), true, modern);
         m.addSubMenu (tr ("Interfaz", "Interface"), s); }
