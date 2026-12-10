@@ -7,7 +7,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMaxProcessor::layout()
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
     auto fl = [] (float a, float b, float step, float skew) { NormalisableRange<float> r (a, b, step); r.setSkewForCentre (skew); return r; };
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "gain", 1 }, "Gain", NormalisableRange<float> (0.f, 30.f, 0.01f), 0.f));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "ceiling", 1 }, "Ceiling", NormalisableRange<float> (-30.f, 0.f, 0.01f), -0.1f));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "ceiling", 1 }, "Ceiling", NormalisableRange<float> (-30.f, 0.f, 0.01f), 0.f));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Style", StringArray { "Clear", "Snap", "Flow", "Versatile", "Heavy", "Current" }, 0));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "look", 1 }, "Lookahead", fl (0.f, 5.f, 0.01f, 0.5f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "attack", 1 }, "Attack", fl (0.f, 10000.f, 0.01f, 50.f), 0.f));
