@@ -219,6 +219,7 @@ public:
         if((int)dl.size()!=nch||(int)dl[0].size()!=lat+1) dl.assign((size_t)nch,std::vector<float>((size_t)lat+1,0.f));
         up.setUp(np.upward,fs);
     }
+    float* trace=nullptr;   // opcional: reduccion de ganancia (dB) de cada muestra del bloque (para la pantalla)
     int latency() const{ return lat; }
     float grDb() const{ return a.lastGainReductionDb()+b.lastGainReductionDb(); }
     // maxima reduccion (dB) de cualquier muestra desde la ultima llamada: el visor GR no se pierde los picos cortos que se oyen en Delta
@@ -232,7 +233,7 @@ public:
             wp=(wp+1)%(int)dl[0].size();
             float* ptr[2]={&s[0],&s[1]};
             a.process(ptr,1); b.process(ptr,1);
-            grPk=std::max(grPk,a.lastGainReductionDb()+b.lastGainReductionDb());
+            grPk=std::max(grPk,a.lastGainReductionDb()+b.lastGainReductionDb()); if(trace) trace[i]=a.lastGainReductionDb()+b.lastGainReductionDb();
             for(int c=0;c<nch;++c){
                 float dry=dl[(size_t)c][(size_t)wp];   // senal retrasada lat muestras
                 float y=s[c];

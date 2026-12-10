@@ -22,6 +22,20 @@ public:
     }
 };
 
+// deslizador vertical (GAIN y UPWARD en el modo moderno)
+class TitMaxLookV : public TitMaxLook
+{
+public:
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override
+    {
+        const float cx = (float) x + (float) w * 0.5f, tw = 8.f; auto tr = juce::Rectangle<float> (cx - tw * 0.5f, (float) y + 6.f, tw, (float) h - 12.f);
+        g.setColour (juce::Colour (0xff2c2c38)); g.fillRoundedRectangle (tr, 4.f);
+        g.setColour (juce::Colour (0xffff2fb0)); g.fillRoundedRectangle (tr.withTop (pos), 4.f);
+        g.setColour (juce::Colour (0xf0101016)); g.fillEllipse (cx - 11.f, pos - 11.f, 22.f, 22.f);
+        g.setColour (juce::Colours::white); g.drawEllipse (cx - 11.f, pos - 11.f, 22.f, 22.f, 1.6f);
+    }
+};
+
 class TitMaxEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -54,15 +68,19 @@ public:
     juce::Component meterHit;   // zona transparente sobre los medidores
     bool linkDrag = false; float g0 = 0.f, c0 = 0.f;
 private:
-    void timerCallback() override { repaint (meterArea.expanded (8)); }
+    void timerCallback() override { repaint ((modern ? meterArea.getUnion (dispArea) : meterArea).expanded (8)); }
     void loadBackground();
+    // ---- interfaz moderna (pantalla grande con el nivel, GR encima y medidores a la derecha) ----
+    bool modern = false; juce::Colour waveCol { 0xff3aa0ff }, peakCol { 0xffff2fb0 }, barsCol { 0xff3aa0ff };
+    int waveAlpha = 70, dispMode = 0, dispRange = 36; juce::Rectangle<int> dispArea;
+    void applyUiMode(); void layoutModern (juce::Rectangle<int> r); void paintModern (juce::Graphics&); void drawDisplay (juce::Graphics&, juce::Rectangle<int>);
     void showSettings();
     void setHint (juce::Component* c);
     struct Knob { juce::Slider s; juce::Label l; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> a; };
     void addKnob (Knob&, const char* id, const char* text, const char* suffix, int decimals, const char* hint);
     void drawMeter (juce::Graphics&, juce::Rectangle<int> r, float v, bool gr, juce::Colour c, const char* name, float v2 = -1000.f);
     TitMaxProcessor& proc;
-    TitMaxLook laf;
+    TitMaxLookV laf;
     juce::Image bg; int bgVer = 1;
     Knob gain, ceil, look, attack, release, upward;
     juce::ComboBox style, os;

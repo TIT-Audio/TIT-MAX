@@ -3,6 +3,27 @@
 
 static const juce::Colour kPink (0xffff2fb0), kBlue (0xff3aa0ff);
 
+struct TitColourBox : public juce::Component, private juce::ChangeListener
+{
+    TitColourBox (juce::Colour c, std::function<void (juce::Colour)> cb) : sel (juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders, 4, 4), onPick (std::move (cb))
+    { sel.setCurrentColour (c, juce::dontSendNotification); sel.addChangeListener (this); addAndMakeVisible (sel); setSize (260, 280); }
+    ~TitColourBox() override { sel.removeChangeListener (this); }
+    void resized() override { sel.setBounds (getLocalBounds()); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { onPick (sel.getCurrentColour().withAlpha ((juce::uint8) 255)); }
+    juce::ColourSelector sel; std::function<void (juce::Colour)> onPick;
+};
+struct TitPctBox : public juce::Component
+{
+    TitPctBox (int pct, const char* title, std::function<void (int)> cb) : onChange (std::move (cb))
+    {
+        lab.setText (title, juce::dontSendNotification); lab.setJustificationType (juce::Justification::centred); addAndMakeVisible (lab);
+        sl.setSliderStyle (juce::Slider::LinearHorizontal); sl.setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 22); sl.setRange (5.0, 100.0, 1.0); sl.setValue (pct, juce::dontSendNotification);
+        sl.onValueChange = [this] { onChange ((int) sl.getValue()); }; addAndMakeVisible (sl); setSize (300, 70);
+    }
+    void resized() override { auto r = getLocalBounds().reduced (10, 8); lab.setBounds (r.removeFromTop (20)); sl.setBounds (r.removeFromTop (30)); }
+    juce::Label lab; juce::Slider sl; std::function<void (int)> onChange;
+};
+
 TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
     laf.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
@@ -17,7 +38,12 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     laf.setColour (juce::PopupMenu::highlightedBackgroundColourId, kPink.withAlpha (0.6f));
     laf.setColour (juce::TextButton::buttonColourId, juce::Colour (0xcc101014)); laf.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     setLookAndFeel (&laf);
-    setResizable (true, true); setResizeLimits (880, 560, 1500, 900); setSize (900, 580);
+    modern = TitMaxProcessor::settingInt ("ui", 0) == 1;
+    waveCol = juce::Colour ((juce::uint32) TitMaxProcessor::settingInt ("mWave", (int) 0xff3aa0ff)).withAlpha ((juce::uint8) 255);
+    peakCol = juce::Colour ((juce::uint32) TitMaxProcessor::settingInt ("mPeak", (int) 0xffff2fb0)).withAlpha ((juce::uint8) 255);
+    barsCol = juce::Colour ((juce::uint32) TitMaxProcessor::settingInt ("mBars", (int) 0xff3aa0ff)).withAlpha ((juce::uint8) 255);
+    waveAlpha = juce::jlimit (5, 100, TitMaxProcessor::settingInt ("mAlpha", 70)); dispMode = juce::jlimit (0, 3, TitMaxProcessor::settingInt ("mDisp", 0)); dispRange = juce::jlimit (12, 48, TitMaxProcessor::settingInt ("mRange", 36));
+    setResizable (true, true); setResizeLimits (880, 560, 1500, 900); setSize (modern ? 1000 : 900, modern ? 640 : 580);
     addKnob (gain, "gain", "GAIN", " dB", 1, "GAIN: sube el nivel que entra al limitador. Cuanto mas subes, mas limita y mas fuerte suena.");
     addKnob (ceil, "ceiling", "CEILING", " dB", 2, "CEILING: nivel maximo de salida. Ningun pico pasa de aqui (se suele dejar en -0.1 o -1 dB).");
     addKnob (upward, "upward", "UPWARD", " dB", 1, "UPWARD: ademas de limitar los picos, sube las partes flojas. Da mas cuerpo sin subir los picos.");
@@ -63,7 +89,7 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     hints.push_back ({ &meterHit, "MEDIDORES: pincha y arrastra hacia arriba o abajo para subir o bajar a la vez el threshold y el ceiling (la misma limitacion, mas o menos nivel). Con Shift, mas fino." });
     addAndMakeVisible (meterHit); meterHit.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addMouseListener (this, true);
-    loadBackground(); startTimerHz (30);
+    loadBackground(); applyUiMode(); startTimerHz (30);
 }
 
 static bool isEn() { return TitMaxProcessor::settingInt ("lang", 0) == 1; }
@@ -170,6 +196,20 @@ void TitMaxEditor::showSettings()
     m.addSeparator (); m.addSectionHeader (tr ("Maximo del visor GR (solo la escala, no cambia el limitador)", "GR meter maximum (display scale only, limiter unchanged)"));
     { const int gr0 = juce::jlimit (1, 24, TitMaxProcessor::settingInt ("grRange", 24)); const int rv[] = { 1, 2, 3, 4, 6, 9, 12, 18, 24 };
       for (int i = 0; i < 9; ++i) m.addItem (100 + rv[i], juce::String (-rv[i]) + " dB" + (rv[i] == 24 ? tr (" (por defecto)", " (default)") : juce::String()), true, gr0 == rv[i]); }
+    m.addSeparator (); m.addSectionHeader (tr ("Interfaz", "Interface"));
+    m.addItem (200, tr ("Clasica", "Classic"), true, ! modern); m.addItem (201, tr ("Moderna (pantalla de ondas)", "Modern (waveform display)"), true, modern);
+    {   static const struct { const char* n; juce::uint32 c; } cols[] = { { "Azul", 0xff3aa0ff }, { "Cian", 0xff22d3ee }, { "Verde", 0xff3ddc84 }, { "Amarillo", 0xffffd23f }, { "Naranja", 0xffff8c2a }, { "Rojo", 0xffff4d4d }, { "Rosa", 0xffff2fb0 }, { "Blanco", 0xffe8e8e8 } };
+        const char* hd[3] = { "Color de las ondas (interfaz moderna)", "Color de los picos (interfaz moderna)", "Color de las barritas (interfaz moderna)" };
+        const juce::Colour cur[3] = { waveCol, peakCol, barsCol };
+        for (int k = 0; k < 3; ++k) { m.addSeparator(); m.addSectionHeader (tr (hd[k], hd[k]));
+            for (int i = 0; i < 8; ++i) m.addColouredItem (210 + k * 20 + i, cols[i].n, juce::Colour (cols[i].c), true, cur[k].getARGB() == juce::Colour (cols[i].c).getARGB());
+            m.addItem (218 + k * 20, tr ("Otro color...", "Other colour...")); }
+        m.addSeparator (); m.addSectionHeader (tr ("Opacidad de las ondas (interfaz moderna)", "Wave opacity (modern interface)"));
+        for (int i = 0; i < 5; ++i) { static const int pc[5] = { 25, 40, 55, 70, 100 }; m.addItem (300 + i, juce::String (pc[i]) + " %" + (pc[i] == 70 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, waveAlpha == pc[i]); }
+        m.addItem (305, tr ("Ajustar con deslizador...", "Adjust with slider..."));
+        m.addSeparator (); m.addSectionHeader (tr ("Pantalla: velocidad y rango", "Display: speed and range"));
+        m.addItem (310, tr ("Rapida (5 s)", "Fast (5 s)"), true, dispMode == 0); m.addItem (311, tr ("Lenta (10 s)", "Slow (10 s)"), true, dispMode == 1); m.addItem (312, tr ("Larga (20 s)", "Long (20 s)"), true, dispMode == 2); m.addItem (313, tr ("Sin ondas", "No waveform"), true, dispMode == 3);
+        for (int i = 0; i < 4; ++i) { static const int rg[4] = { 12, 24, 36, 48 }; m.addItem (320 + i, tr ("Rango ", "Range ") + juce::String (rg[i]) + " dB", true, dispRange == rg[i]); } }
     m.addSeparator (); m.addSectionHeader (tr ("Idioma de las ayudas y menus", "Language of help texts and menus"));
     m.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); m.addItem (8, "English", true, lang == 1);
     m.showMenuAsync ({}, [this] (int r)
@@ -180,6 +220,28 @@ void TitMaxEditor::showSettings()
         if (r == 5) TitMaxProcessor::setSettingInt ("chlink", 1);
         if (r == 6) TitMaxProcessor::setSettingInt ("chlink", 0);
         if (r >= 101 && r <= 124) { TitMaxProcessor::setSettingInt ("grRange", r - 100); grRangeDb = r - 100; repaint(); }
+        if (r == 200 || r == 201) { modern = (r == 201); TitMaxProcessor::setSettingInt ("ui", modern ? 1 : 0); applyUiMode(); if (modern && getWidth() < 960) setSize (1000, 640); else if (! modern && getWidth() > 960) setSize (900, 580); resized(); repaint(); }
+        if (r >= 210 && r < 278)
+        {
+            static const juce::uint32 pal[8] = { 0xff3aa0ff, 0xff22d3ee, 0xff3ddc84, 0xffffd23f, 0xffff8c2a, 0xffff4d4d, 0xffff2fb0, 0xffe8e8e8 };
+            const int k = (r - 210) / 20, i = (r - 210) % 20; const char* key[3] = { "mWave", "mPeak", "mBars" }; juce::Colour* tgt[3] = { &waveCol, &peakCol, &barsCol };
+            if (i < 8) { *tgt[k] = juce::Colour (pal[i]); TitMaxProcessor::setSettingInt (key[k], (int) tgt[k]->getARGB()); repaint(); }
+            else if (i == 8)
+            {
+                juce::Component::SafePointer<TitMaxEditor> sp (this);
+                auto box = std::make_unique<TitColourBox> (*tgt[k], [sp, k] (juce::Colour c) { if (sp == nullptr) return; const char* ky[3] = { "mWave", "mPeak", "mBars" }; juce::Colour* t[3] = { &sp->waveCol, &sp->peakCol, &sp->barsCol }; *t[k] = c; TitMaxProcessor::setSettingInt (ky[k], (int) c.getARGB()); sp->repaint(); });
+                juce::CallOutBox::launchAsynchronously (std::move (box), settings.getScreenBounds(), nullptr);
+            }
+        }
+        if (r >= 300 && r < 305) { static const int pc[5] = { 25, 40, 55, 70, 100 }; waveAlpha = pc[r - 300]; TitMaxProcessor::setSettingInt ("mAlpha", waveAlpha); repaint(); }
+        if (r == 305)
+        {
+            juce::Component::SafePointer<TitMaxEditor> sp (this);
+            auto box = std::make_unique<TitPctBox> (waveAlpha, "Opacidad de las ondas (%)", [sp] (int v) { if (sp != nullptr) { sp->waveAlpha = v; TitMaxProcessor::setSettingInt ("mAlpha", v); sp->repaint(); } });
+            juce::CallOutBox::launchAsynchronously (std::move (box), settings.getScreenBounds(), nullptr);
+        }
+        if (r >= 310 && r < 314) { dispMode = r - 310; TitMaxProcessor::setSettingInt ("mDisp", dispMode); repaint(); }
+        if (r >= 320 && r < 324) { static const int rg[4] = { 12, 24, 36, 48 }; dispRange = rg[r - 320]; TitMaxProcessor::setSettingInt ("mRange", dispRange); repaint(); }
         if (r == 7 || r == 8) { TitMaxProcessor::setSettingInt ("lang", r - 7); hintText = {}; repaint(); }
     });
 }
@@ -225,6 +287,7 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.fillAll (juce::Colours::black);
     if (bg.isValid()) g.drawImage (bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit | juce::RectanglePlacement::doNotResize);
     g.setColour (juce::Colour (0x00000000)); g.fillAll();
+    if (modern) { paintModern (g); return; }
     auto box = [&] (juce::Rectangle<int> r, const char* title)
     {
         if (bgVer != 2) { g.setColour (juce::Colour (0x42000000)); g.fillRoundedRectangle (r.toFloat(), 10.f); }   // v1 igual que siempre; v2 con cajones transparentes (solo borde)
@@ -265,6 +328,7 @@ void TitMaxEditor::resized()
       bPreset.setBounds (hb.removeFromRight (pw)); hb.removeFromRight (6); bPaste.setBounds (hb.removeFromRight (56)); hb.removeFromRight (6); bCopy.setBounds (hb.removeFromRight (62)); hb.removeFromRight (6); bAB.setBounds (hb.removeFromRight (36)); }
     headerArea.setWidth (getWidth() - 28);
     hintArea = r.removeFromBottom (36); r.removeFromBottom (8);
+    if (modern) { layoutModern (r); return; }
     meterArea = r.removeFromRight (190); r.removeFromRight (10);
     meterHit.setBounds (meterArea);
     panelChar = r.removeFromBottom (96); r.removeFromBottom (8);
@@ -288,4 +352,110 @@ void TitMaxEditor::resized()
     b.removeFromLeft (16); const int tw = b.getWidth() / 2; auto r1 = b.removeFromTop (b.getHeight() / 2);
     tp.setBounds (r1.removeFromLeft (tw)); unity.setBounds (r1);
     link.setBounds (b.removeFromLeft (tw)); delta.setBounds (b);
+}
+
+
+// =================== interfaz moderna ===================
+void TitMaxEditor::applyUiMode()
+{
+    for (auto* k : { &gain, &upward })
+    {
+        if (modern) { k->s.setSliderStyle (juce::Slider::LinearVertical); k->s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 20); }
+        else        { k->s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag); k->s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 86, 20); }
+    }
+    setResizeLimits (modern ? 960 : 880, modern ? 600 : 560, 1600, 1000);
+    resized(); repaint();
+}
+
+void TitMaxEditor::layoutModern (juce::Rectangle<int> r)
+{
+    // abajo: controles; arriba: GAIN | pantalla | UPWARD | medidores
+    panelChar = r.removeFromBottom (122); r.removeFromBottom (8);
+    meterArea = r.removeFromRight (150); r.removeFromRight (8); meterHit.setBounds (meterArea);
+    auto g0 = r.removeFromLeft (84); r.removeFromLeft (6); auto u0 = r.removeFromRight (84); r.removeFromRight (6);
+    dispArea = r;
+    gain.l.setBounds (g0.removeFromTop (22)); gain.s.setBounds (g0);
+    upward.l.setBounds (u0.removeFromTop (22)); upward.s.setBounds (u0);
+    panelLevel = g0.getUnion (u0); panelTime = {};
+    auto b = panelChar.reduced (12, 6);
+    auto cK = b.removeFromRight (meterArea.getWidth() - 8); ceil.l.setBounds (cK.removeFromTop (20)); ceil.s.setBounds (cK);
+    b.removeFromRight (10);
+    auto tg = b.removeFromRight (170); const int th = tg.getHeight() / 4; tp.setBounds (tg.removeFromTop (th)); unity.setBounds (tg.removeFromTop (th)); delta.setBounds (tg.removeFromTop (th)); link.setBounds (tg);
+    b.removeFromRight (8);
+    auto left = b.removeFromLeft (150); lStyle.setBounds (left.removeFromTop (16)); style.setBounds (left.removeFromTop (28).reduced (0, 1));
+    lOs.setBounds (left.removeFromTop (16)); os.setBounds (left.removeFromTop (28).reduced (0, 1));
+    b.removeFromLeft (6);
+    auto dcol = b.removeFromRight (86); lDither.setBounds (dcol.removeFromTop (16)); dither.setBounds (dcol.removeFromTop (28).reduced (0, 1)); autoRel.setBounds (dcol.removeFromTop (30).withTrimmedTop (4));
+    const int kw = b.getWidth() / 3;
+    for (auto* k : { &look, &attack, &release }) { auto c = b.removeFromLeft (kw); k->l.setBounds (c.removeFromTop (18)); k->s.setBounds (c); }
+}
+
+void TitMaxEditor::paintModern (juce::Graphics& g)
+{
+    auto panel = [&] (juce::Rectangle<int> r, float a) { g.setColour (juce::Colour (0xff000000).withAlpha (a)); g.fillRoundedRectangle (r.toFloat(), 10.f); g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f); };
+    panel (headerArea, 0.40f); panel (hintArea, 0.40f); panel (panelChar, 0.45f); panel (meterArea, 0.45f); panel (dispArea.getUnion (panelLevel), 0.20f);
+    g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (24.f, juce::Font::bold)); g.drawText ("TIT MAX", headerArea.getX() + 16, headerArea.getY(), 160, headerArea.getHeight(), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("True peak limiter", headerArea.getX() + 130, headerArea.getY() + 4, 220, headerArea.getHeight(), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::white.withAlpha (hintText.isEmpty() ? 0.55f : 0.95f)); g.setFont (juce::FontOptions (13.f));
+    g.drawFittedText (hintText.isEmpty() ? tr ("Pasa el raton por un control para ver que hace.", "Hover over a control to see what it does.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
+    drawDisplay (g, dispArea);
+    smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grAccM.exchange (0.f), smGr - 0.8f); smGrL = juce::jmax (proc.grAccL.exchange (0.f), smGrL - 0.8f); smGrR = juce::jmax (proc.grAccR.exchange (0.f), smGrR - 0.8f);
+    auto m = meterArea.reduced (8, 4); m.removeFromTop (6); const int w = m.getWidth() / 2;
+    drawMeter (g, m.removeFromLeft (w), smGrL, true, peakCol, "GR", smGrR);
+    drawMeter (g, m, smOut, false, barsCol, "OUT");
+}
+
+void TitMaxEditor::drawDisplay (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour (juce::Colour (0x66000000)); g.fillRoundedRectangle (area.toFloat(), 8.f);
+    auto a = area.reduced (1, 1); const float gainDb = proc.apvts.getRawParameterValue ("gain")->load(), ceilDb = proc.apvts.getRawParameterValue ("ceiling")->load();
+    const float top = std::ceil ((juce::jmax (0.f, gainDb) + 0.01f) / 3.f) * 3.f, range = (float) dispRange;
+    auto yOf = [&] (float db) { return (float) a.getY() + juce::jlimit (0.f, 1.f, (top - db) / range) * (float) a.getHeight(); };
+    g.saveState(); g.reduceClipRegion (a);
+    // rejilla y escala (a la izquierda, como en TIT METER)
+    const float stepDb = range <= 12.f ? 3.f : (range <= 24.f ? 6.f : 12.f);
+    g.setFont (juce::FontOptions (10.f));
+    for (float db = std::floor (top / stepDb) * stepDb; db > top - range; db -= stepDb)
+    {
+        const float y = yOf (db); g.setColour (juce::Colour (0x22ffffff)); g.drawHorizontalLine ((int) y, (float) a.getX(), (float) a.getRight());
+        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.drawText (juce::String ((int) std::lround (db)), a.getX() + 3, (int) y + 1, 30, 12, juce::Justification::left);
+    }
+    if (dispMode != 3)
+    {
+        const int w = a.getWidth(), H = a.getHeight(); const int secs = dispMode == 0 ? 5 : (dispMode == 1 ? 10 : 20), bins = secs * 100; const int wi = proc.dispW.load();
+        const float al = (float) waveAlpha / 100.f; const float yBot = (float) a.getBottom();
+        std::vector<float> grCol ((size_t) w, 0.f), yInV ((size_t) w), yOutV ((size_t) w);
+        for (int x = 0; x < w; ++x)
+        {
+            const int b0 = wi - bins + (int) ((double) x * bins / w), b1 = juce::jmax (b0, wi - bins + (int) ((double) (x + 1) * bins / w) - 1);
+            float vi = 0.f, vo = 0.f, vg = 0.f;
+            for (int b = b0; b <= b1; ++b) { if (b < 0 || b >= wi) continue; const int k = b % TitMaxProcessor::kDisp; vi = juce::jmax (vi, proc.dispIn[k]); vo = juce::jmax (vo, proc.dispOut[k]); vg = juce::jmax (vg, proc.dispGr[k]); }
+            const float di = vi > 1e-6f ? 20.f * std::log10 (vi) : -200.f, dO = vo > 1e-6f ? 20.f * std::log10 (vo) : -200.f;
+            yInV[(size_t) x] = yOf (di); yOutV[(size_t) x] = yOf (dO); grCol[(size_t) x] = vg;
+        }
+        for (int x = 0; x < w; ++x)
+        {
+            const float px = (float) (a.getX() + x), yi = yInV[(size_t) x], yo = yOutV[(size_t) x];
+            g.setColour (waveCol.withAlpha (al * 0.30f)); g.fillRect (px, yi, 1.f, yBot - yi);                 // lo que entra (con la ganancia)
+            g.setColour (waveCol.withAlpha (al * 0.85f)); g.fillRect (px, yo, 1.f, yBot - yo);                 // lo que sale
+            if (yo - yi > 0.5f) { g.setColour (peakCol.withAlpha (juce::jmin (1.f, al + 0.15f))); g.fillRect (px, yi, 1.f, yo - yi); }   // lo que quita el limitador
+        }
+        (void) H;
+        // etiquetas de los picos de reduccion (maximos locales)
+        int tags = 0; float lastX = -1000.f;
+        std::vector<std::pair<float, int>> cand;
+        for (int x = 4; x < w - 4; ++x) { const float v = grCol[(size_t) x]; if (v < 0.3f) continue; bool mx = true; for (int d = -30; d <= 30 && mx; ++d) { const int xx = x + d; if (xx >= 0 && xx < w && grCol[(size_t) xx] > v) mx = false; } if (mx) cand.push_back ({ v, x }); }
+        std::sort (cand.begin(), cand.end(), [] (auto& p, auto& q) { return p.first > q.first; });
+        std::vector<int> used;
+        for (auto& c : cand) { if (tags >= 6) break; bool ok = true; for (int u : used) if (std::abs (u - c.second) < 60) ok = false; if (! ok) continue; used.push_back (c.second); ++tags;
+            const float x = (float) (a.getX() + c.second), y = juce::jlimit ((float) a.getY() + 4.f, yBot - 18.f, yInV[(size_t) c.second] + 4.f); const juce::String t = "-" + juce::String (c.first, 1);
+            const float tw = (float) juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (11.f, juce::Font::bold)), t) + 10.f; juce::Rectangle<float> rc (x - tw * 0.5f, y, tw, 15.f);
+            g.setColour (peakCol.brighter (0.2f)); g.fillRoundedRectangle (rc, 4.f); g.setColour (juce::Colours::black); g.setFont (juce::FontOptions (11.f, juce::Font::bold)); g.drawText (t, rc.toNearestInt(), juce::Justification::centred); }
+        (void) lastX;
+    }
+    // linea del ceiling
+    { const float y = yOf (ceilDb); g.setColour (juce::Colours::white.withAlpha (0.85f)); g.drawHorizontalLine ((int) y, (float) a.getX(), (float) a.getRight());
+      g.setFont (juce::FontOptions (10.f, juce::Font::bold)); g.drawText ("CEILING " + juce::String (ceilDb, 1), a.getRight() - 96, (int) y + 2, 92, 12, juce::Justification::right); }
+    g.restoreState();
+    g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (area.toFloat().reduced (0.5f), 8.f, 1.f);
 }

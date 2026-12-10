@@ -89,7 +89,7 @@ titmax::Params TitMaxProcessor::readParams() const
 
 void TitMaxProcessor::prepareToPlay (double sr, int)
 {
-    fs = sr; const int nch = juce::jmin (2, getTotalNumInputChannels());
+    fs = sr; binLen = juce::jmax (1, (int) std::lround (sr / 100.0)); binN = 0; binIn = binOut = binGr = 0.f; const int nch = juce::jmin (2, getTotalNumInputChannels());
     chain.prepare (sr, nch); chainL.prepare (sr, 1); chainR.prepare (sr, 1);
     const auto pr = readParams(); chain.set (pr); chainL.set (pr); chainR.set (pr); chain.reset(); chainL.reset(); chainR.reset();
     lastLink = pr.link; mixLink = pr.link ? 1.f : 0.f; histN = 0; histW = 0; ranLinked = ranIndep = true; lastLat = chain.latency(); setLatencySamples (lastLat);
@@ -103,8 +103,11 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
     if (chain.latency() != lastLat) { lastLat = chain.latency(); setLatencySamples (lastLat); }
     float pin = 0.f; for (int c = 0; c < nc; ++c) pin = juce::jmax (pin, b.getMagnitude (c, 0, n));
     float* ptr[2] = { b.getWritePointer (0), nc > 1 ? b.getWritePointer (1) : b.getWritePointer (0) };
+    if ((int) inLv.size() < n) { inLv.resize ((size_t) n); trA.assign ((size_t) n, 0.f); trB.assign ((size_t) n, 0.f); trC.assign ((size_t) n, 0.f); }
+    { const float gl = std::pow (10.f, pr.gainDb / 20.f); for (int i = 0; i < n; ++i) { float m = std::abs (ptr[0][i]); if (nc > 1) m = juce::jmax (m, std::abs (ptr[1][i])); inLv[(size_t) i] = m * gl; } }
+    std::fill (trA.begin(), trA.begin() + n, 0.f); std::fill (trB.begin(), trB.begin() + n, 0.f); std::fill (trC.begin(), trC.begin() + n, 0.f);
     float gr = 0.f, gl = 0.f, gRr = 0.f;
-    if (nc < 2) { chain.process (ptr, n); gr = gl = gRr = chain.takeGrPeakDb(); }
+    if (nc < 2) { chain.trace = trA.data(); chain.process (ptr, n); chain.trace = nullptr; gr = gl = gRr = chain.takeGrPeakDb(); }
     else
     {   // los dos modos (link / independiente) comparten un fundido de ~20 ms. Solo corre el que se oye (o los dos mientras dura el fundido):
         // al volver a necesitar el otro se le precarga el historial reciente, asi no hay saltos y el consumo de CPU no se duplica.
@@ -119,8 +122,8 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
         std::copy (ptr[0], ptr[0] + n, bufC.begin()); std::copy (ptr[1], ptr[1] + n, bufD.begin());      // entrada original (para el modo independiente y el historial)
         for (int i = 0; i < n; ++i) { histBuf[0][(size_t) histW] = bufC[(size_t) i]; histBuf[1][(size_t) histW] = bufD[(size_t) i]; histW = (histW + 1) % kHist; }
         histN = std::min (kHist - 1, histN + n);
-        if (needLinked) chain.process (ptr, n);
-        if (needIndep) { float* l[1] = { bufC.data() }; float* r[1] = { bufD.data() }; chainL.process (l, n); chainR.process (r, n); }
+        if (needLinked) { chain.trace = trA.data(); chain.process (ptr, n); chain.trace = nullptr; }
+        if (needIndep) { float* l[1] = { bufC.data() }; float* r[1] = { bufD.data() }; chainL.trace = trB.data(); chainR.trace = trC.data(); chainL.process (l, n); chainR.process (r, n); chainL.trace = chainR.trace = nullptr; }
         for (int i = 0; i < n; ++i)
         {
             mixLink += (tgt - mixLink) * k;
@@ -139,6 +142,20 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
     }
     float pout = 0.f; for (int c = 0; c < nc; ++c) pout = juce::jmax (pout, b.getMagnitude (c, 0, n));
     inDb = juce::Decibels::gainToDecibels (pin, -120.f); outDb = juce::Decibels::gainToDecibels (pout, -120.f); grDb = gr; grL = gl; grR = gRr;
+    {   // pantalla moderna: un valor cada 10 ms
+        const bool useLinked = nc < 2 || mixLink > 0.5f;
+        for (int i = 0; i < n; ++i)
+        {
+            float o = std::abs (ptr[0][i]); if (nc > 1) o = juce::jmax (o, std::abs (ptr[1][i]));
+            const float g = useLinked ? trA[(size_t) i] : juce::jmax (trB[(size_t) i], trC[(size_t) i]);
+            binIn = juce::jmax (binIn, inLv[(size_t) i]); binOut = juce::jmax (binOut, o); binGr = juce::jmax (binGr, g);
+            if (++binN >= binLen)
+            {
+                const int w = dispW.load(); dispIn[w % kDisp] = binIn; dispOut[w % kDisp] = binOut; dispGr[w % kDisp] = binGr; dispW.store (w + 1);
+                binN = 0; binIn = binOut = binGr = 0.f;
+            }
+        }
+    }
     atomicMax (grAccM, gr); atomicMax (grAccL, gl); atomicMax (grAccR, gRr);   // acumulado entre dos repintados del visor
 }
 
