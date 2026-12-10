@@ -212,6 +212,9 @@ void TitMaxEditor::showSettings()
         m.addSeparator (); m.addSectionHeader (tr ("Pantalla: velocidad y rango", "Display: speed and range"));
         m.addItem (310, tr ("Rapida (5 s)", "Fast (5 s)"), true, dispMode == 0); m.addItem (311, tr ("Lenta (10 s)", "Slow (10 s)"), true, dispMode == 1); m.addItem (312, tr ("Larga (20 s)", "Long (20 s)"), true, dispMode == 2); m.addItem (313, tr ("Sin ondas", "No waveform"), true, dispMode == 3);
         for (int i = 0; i < 4; ++i) { static const int rg[4] = { 12, 24, 36, 48 }; m.addItem (320 + i, tr ("Rango ", "Range ") + juce::String (rg[i]) + " dB", true, dispRange == rg[i]); } }
+    {   m.addSeparator (); m.addSectionHeader (tr ("Ceiling al arrancar (instancias nuevas)", "Ceiling on startup (new instances)"));
+        const int cur = TitMaxProcessor::settingInt ("defCeil", 0);
+        for (int i = 0; i < 8; ++i) { static const int cv[8] = { 0, -10, -30, -50, -100, -200, -300, -600 }; m.addItem (400 + i, juce::String (cv[i] / 100.0, 1) + " dB" + (cv[i] == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, cur == cv[i]); } }
     m.addSeparator (); m.addSectionHeader (tr ("Idioma de las ayudas y menus", "Language of help texts and menus"));
     m.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); m.addItem (8, "English", true, lang == 1);
     m.showMenuAsync ({}, [this] (int r)
@@ -243,6 +246,7 @@ void TitMaxEditor::showSettings()
             juce::CallOutBox::launchAsynchronously (std::move (box), settings.getScreenBounds(), nullptr);
         }
         if (r >= 310 && r < 314) { dispMode = r - 310; TitMaxProcessor::setSettingInt ("mDisp", dispMode); repaint(); }
+        if (r >= 400 && r < 408) { static const int cv[8] = { 0, -10, -30, -50, -100, -200, -300, -600 }; TitMaxProcessor::setSettingInt ("defCeil", cv[r - 400]); }
         if (r >= 320 && r < 324) { static const int rg[4] = { 12, 24, 36, 48 }; dispRange = rg[r - 320]; TitMaxProcessor::setSettingInt ("mRange", dispRange); repaint(); }
         if (r == 7 || r == 8) { TitMaxProcessor::setSettingInt ("lang", r - 7); hintText = {}; repaint(); }
     });
