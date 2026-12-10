@@ -85,7 +85,7 @@ private:
     Knob gain, ceil, look, attack, release, upward;
     juce::ComboBox style, os;
     juce::ToggleButton autoRel { "Auto release" }, tp { "True peak" }, unity { "1:1" }, delta { "Delta" }, link { "Channel link" };
-    juce::TextButton settings { "..." }, bAB { "A" }, bCopy { "Copiar" }, bPaste { "Pegar" }, bPreset { "Preset" };
+    juce::TextButton settings { "..." }, bAB { "A" }, bUi { "I" }, bCopy { "Copiar" }, bPaste { "Pegar" }, bPreset { "Preset" };
     juce::String presetName; void showPresetMenu(); void refreshPresetButton();
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleA, osA, ditherA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoA, tpA, unityA, deltaA;

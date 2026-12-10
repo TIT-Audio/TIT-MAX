@@ -73,12 +73,14 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     hints.push_back ({ &link, "CHANNEL LINK: encendido = los dos canales se limitan por igual (no se mueve la imagen estereo). Apagado = cada canal limita por separado. Por defecto en ajustes." });
     hints.push_back ({ &dither, "DITHER: ruido muy suave al final para pasar a 16 o 24 bits sin distorsion de cuantizacion. Dejalo en Off salvo que vayas a exportar a esa profundidad." });
     hints.push_back ({ &delta, "DELTA: escuchas solo lo que el limitador esta quitando. Util para ver si destroza algo." });
-    for (auto* b : { &bAB, &bCopy, &bPaste, &bPreset }) addAndMakeVisible (*b);
+    for (auto* b : { &bUi, &bAB, &bCopy, &bPaste, &bPreset }) addAndMakeVisible (*b);
     bAB.setButtonText (proc.curSlot == 0 ? "A" : "B");
+    bUi.onClick = [this] { modern = ! modern; TitMaxProcessor::setSettingInt ("ui", modern ? 1 : 0); applyUiMode(); if (modern && getWidth() < 960) setSize (1000, 640); else if (! modern && getWidth() > 960) setSize (900, 580); resized(); repaint(); };
     bAB.onClick = [this] { proc.switchAB(); bAB.setButtonText (proc.curSlot == 0 ? "A" : "B"); };
     bCopy.onClick = [this] { if (auto x = proc.apvts.copyState().createXml()) juce::SystemClipboard::copyTextToClipboard ("TITMAX\n" + x->toString()); };
     bPaste.onClick = [this] { const auto t = juce::SystemClipboard::getTextFromClipboard(); if (t.startsWith ("TITMAX")) if (auto x = juce::XmlDocument::parse (t.fromFirstOccurrenceOf ("\n", false, false))) proc.applyXml (*x); };
     bPreset.onClick = [this] { showPresetMenu(); };
+    hints.push_back ({ &bUi, "I: cambia entre la interfaz moderna y la clasica." });
     hints.push_back ({ &bAB, "A/B: dos ajustes para comparar. Pincha para pasar de uno a otro; al empezar, B es una copia de A." });
     hints.push_back ({ &bCopy, "COPIAR: copia todos los ajustes (sirve para pegarlos en otra instancia de TIT MAX)." });
     hints.push_back ({ &bPaste, "PEGAR: pone los ajustes copiados en esta instancia." });
@@ -325,7 +327,7 @@ void TitMaxEditor::resized()
     headerArea = r.removeFromTop (44); r.removeFromTop (8);
     settings.setBounds (headerArea.removeFromRight (50).reduced (6, 8));
     { auto hb = headerArea.withTrimmedLeft (320).reduced (0, 9); const int pw = juce::jlimit (60, 160, juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (13.f)), bPreset.getButtonText()) + 22);
-      bPreset.setBounds (hb.removeFromRight (pw)); hb.removeFromRight (6); bPaste.setBounds (hb.removeFromRight (56)); hb.removeFromRight (6); bCopy.setBounds (hb.removeFromRight (62)); hb.removeFromRight (6); bAB.setBounds (hb.removeFromRight (36)); }
+      bPreset.setBounds (hb.removeFromRight (pw)); hb.removeFromRight (6); bPaste.setBounds (hb.removeFromRight (56)); hb.removeFromRight (6); bCopy.setBounds (hb.removeFromRight (62)); hb.removeFromRight (6); bAB.setBounds (hb.removeFromRight (36)); hb.removeFromRight (6); bUi.setBounds (hb.removeFromRight (36)); }
     headerArea.setWidth (getWidth() - 28);
     hintArea = r.removeFromBottom (36); r.removeFromBottom (8);
     if (modern) { layoutModern (r); return; }
