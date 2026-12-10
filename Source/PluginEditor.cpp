@@ -409,14 +409,14 @@ void TitMaxEditor::drawDisplay (juce::Graphics& g, juce::Rectangle<int> area)
 {
     auto a = area.reduced (1, 1);
     g.setGradientFill (juce::ColourGradient (juce::Colour (0x88000000), 0.f, (float) a.getY(), juce::Colour (0x44000000), 0.f, (float) a.getBottom(), false)); g.fillRoundedRectangle (area.toFloat(), 8.f);
-    const float gainDb = proc.apvts.getRawParameterValue ("gain")->load();
-    const float top = std::ceil ((juce::jmax (0.f, gainDb) + 0.01f) / 3.f) * 3.f, range = (float) dispRange;
-    auto yOf = [&] (float db) { return (float) a.getY() + juce::jlimit (0.f, 1.f, (top - db) / range) * (float) a.getHeight(); };
+    // el borde de arriba es el ceiling: la salida nunca lo pasa y la reduccion de ganancia "cuelga" hacia abajo desde ahi
+    const float ceilDb = proc.apvts.getRawParameterValue ("ceiling")->load(), range = (float) dispRange, top = ceilDb;
+    const float yTop = (float) a.getY(), yBot = (float) a.getBottom(), pxDb = (float) a.getHeight() / range;
+    auto yOf = [&] (float db) { return yTop + juce::jlimit (0.f, 1.f, (top - db) / range) * (float) a.getHeight(); };
     g.saveState(); g.reduceClipRegion (a);
-    // rejilla fina y escala discreta a la izquierda
     const float stepDb = range <= 12.f ? 3.f : (range <= 24.f ? 6.f : 12.f);
     g.setFont (juce::FontOptions (10.f));
-    for (float db = std::floor (top / stepDb) * stepDb; db > top - range; db -= stepDb)
+    for (float db = std::floor ((top - 0.001f) / stepDb) * stepDb; db > top - range; db -= stepDb)
     {
         const float y = yOf (db); g.setColour (juce::Colour (0x14ffffff)); g.fillRect ((float) a.getX(), y, (float) a.getWidth(), 1.f);
         g.setColour (juce::Colours::white.withAlpha (0.38f)); g.drawText (juce::String ((int) std::lround (db)), a.getX() + 4, (int) y + 1, 30, 12, juce::Justification::left);
@@ -424,8 +424,7 @@ void TitMaxEditor::drawDisplay (juce::Graphics& g, juce::Rectangle<int> area)
     if (dispMode != 3)
     {
         const int w = a.getWidth(); const int secs = dispMode == 0 ? 5 : (dispMode == 1 ? 10 : 20), bins = secs * 100; const int wi = proc.dispW.load();
-        const float al = (float) waveAlpha / 100.f, yBot = (float) a.getBottom(), yTop = (float) a.getY();
-        const int step = 2, n = w / step + 1;
+        const float al = (float) waveAlpha / 100.f; const int step = 2, n = w / step + 1;
         std::vector<float> yi ((size_t) n), yo ((size_t) n), gr ((size_t) n, 0.f);
         for (int k = 0; k < n; ++k)
         {
@@ -433,36 +432,35 @@ void TitMaxEditor::drawDisplay (juce::Graphics& g, juce::Rectangle<int> area)
             const int b0 = wi - bins + (int) ((double) x0 * bins / w), b1 = juce::jmax (b0, wi - bins + (int) ((double) x1 * bins / w) - 1);
             float vi = 0.f, vo = 0.f, vg = 0.f;
             for (int b = b0; b <= b1; ++b) { if (b < 0 || b >= wi) continue; const int q = b % TitMaxProcessor::kDisp; vi = juce::jmax (vi, proc.dispIn[q]); vo = juce::jmax (vo, proc.dispOut[q]); vg = juce::jmax (vg, proc.dispGr[q]); }
-            yi[(size_t) k] = yOf (vi > 1e-6f ? 20.f * std::log10 (vi) : -200.f); yo[(size_t) k] = yOf (vo > 1e-6f ? 20.f * std::log10 (vo) : -200.f); gr[(size_t) k] = vg;
+            yi[(size_t) k] = yOf (vi > 1e-6f ? 20.f * std::log10 (vi) : -200.f); yo[(size_t) k] = yOf (vo > 1e-6f ? 20.f * std::log10 (vo) : -200.f); gr[(size_t) k] = vg * pxDb;
         }
         auto smooth = [n] (std::vector<float>& v) { std::vector<float> t = v; for (int k = 1; k + 1 < n; ++k) v[(size_t) k] = 0.25f * t[(size_t) k - 1] + 0.5f * t[(size_t) k] + 0.25f * t[(size_t) k + 1]; };
-        smooth (yi); smooth (yo);
+        smooth (yi); smooth (yo); smooth (gr);
         auto X = [&] (int k) { return (float) a.getX() + (float) juce::jmin (w, k * step); };
-        auto edge = [&] (const std::vector<float>& y) { juce::Path p; p.startNewSubPath (X (0), y[0]); for (int k = 1; k < n; ++k) p.lineTo (X (k), y[(size_t) k]); return p; };
-        auto fillUnder = [&] (const std::vector<float>& y, float a0, float a1)
-        {
-            auto p = edge (y); p.lineTo (X (n - 1), yBot); p.lineTo (X (0), yBot); p.closeSubPath();
-            g.setGradientFill (juce::ColourGradient (waveCol.withAlpha (a0), 0.f, yTop, waveCol.darker (0.4f).withAlpha (a1), 0.f, yBot, false)); g.fillPath (p);
-        };
-        fillUnder (yi, al * 0.40f, al * 0.06f);                                  // lo que entra (con la ganancia)
-        fillUnder (yo, al * 0.90f, al * 0.22f);                                  // lo que sale
-        {   // lo que quita el limitador: banda entre la entrada y la salida, con brillo suave
-            juce::Path p; p.startNewSubPath (X (0), yi[0]); for (int k = 1; k < n; ++k) p.lineTo (X (k), yi[(size_t) k]);
-            for (int k = n - 1; k >= 0; --k) p.lineTo (X (k), juce::jmax (yi[(size_t) k], yo[(size_t) k])); p.closeSubPath();
-            g.setColour (peakCol.withAlpha (juce::jmin (1.f, al * 0.30f))); g.strokePath (p, juce::PathStrokeType (5.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            g.setGradientFill (juce::ColourGradient (peakCol.brighter (0.25f).withAlpha (juce::jmin (1.f, al + 0.2f)), 0.f, yTop, peakCol.withAlpha (juce::jmin (1.f, al + 0.1f)), 0.f, yBot, false)); g.fillPath (p);
+        auto edge = [&] (const std::vector<float>& y, float add) { juce::Path p; p.startNewSubPath (X (0), y[0] + add); for (int k = 1; k < n; ++k) p.lineTo (X (k), y[(size_t) k] + add); return p; };
+        // entrada (con la ganancia): linea fina y suave, solo como referencia
+        g.setColour (juce::Colours::white.withAlpha (0.28f)); g.strokePath (edge (yi, 0.f), juce::PathStrokeType (1.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        {   // salida: relleno con degradado y contorno
+            auto p = edge (yo, 0.f); p.lineTo (X (n - 1), yBot); p.lineTo (X (0), yBot); p.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (waveCol.brighter (0.15f).withAlpha (al * 0.90f), 0.f, yTop, waveCol.darker (0.5f).withAlpha (al * 0.25f), 0.f, yBot, false)); g.fillPath (p);
+            g.setColour (waveCol.brighter (0.6f).withAlpha (juce::jmin (1.f, al + 0.2f))); g.strokePath (edge (yo, 0.f), juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-        g.setColour (waveCol.brighter (0.5f).withAlpha (juce::jmin (1.f, al + 0.15f))); g.strokePath (edge (yi), juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (juce::Colours::white.withAlpha (0.85f * juce::jmin (1.f, al + 0.2f))); g.strokePath (edge (yo), juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        // etiquetas de reduccion en los picos mas grandes
+        {   // reduccion de ganancia: cuelga hacia abajo desde el techo, con brillo
+            juce::Path p; p.startNewSubPath (X (0), yTop); for (int k = 0; k < n; ++k) p.lineTo (X (k), yTop + gr[(size_t) k]); p.lineTo (X (n - 1), yTop); p.closeSubPath();
+            const float deep = yTop + 10.f * pxDb;
+            g.setGradientFill (juce::ColourGradient (peakCol.brighter (0.2f).withAlpha (juce::jmin (1.f, al + 0.25f)), 0.f, yTop, peakCol.darker (0.3f).withAlpha (juce::jmin (1.f, al)), 0.f, deep, false)); g.fillPath (p);
+            g.setColour (peakCol.withAlpha (0.35f)); g.strokePath (edge (gr, yTop), juce::PathStrokeType (4.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (peakCol.brighter (0.7f).withAlpha (0.95f)); g.strokePath (edge (gr, yTop), juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        // etiquetas con la reduccion de los picos mas hondos (debajo de cada pico)
         std::vector<std::pair<float, int>> cand;
-        for (int k = 3; k < n - 3; ++k) { const float v = gr[(size_t) k]; if (v < 0.5f) continue; bool mx = true; for (int d = -16; d <= 16 && mx; ++d) { const int kk = k + d; if (kk >= 0 && kk < n && gr[(size_t) kk] > v) mx = false; } if (mx) cand.push_back ({ v, k }); }
+        for (int k = 3; k < n - 3; ++k) { const float v = gr[(size_t) k]; if (v < 0.5f * pxDb) continue; bool mx = true; for (int d = -16; d <= 16 && mx; ++d) { const int kk = k + d; if (kk >= 0 && kk < n && gr[(size_t) kk] > v) mx = false; } if (mx) cand.push_back ({ v, k }); }
         std::sort (cand.begin(), cand.end(), [] (auto& p, auto& q) { return p.first > q.first; });
         std::vector<int> used; int tags = 0;
         for (auto& c : cand) { if (tags >= 5) break; bool ok = true; for (int u : used) if (std::abs (u - c.second) < 32) ok = false; if (! ok) continue; used.push_back (c.second); ++tags;
-            const juce::String t = "-" + juce::String (c.first, 1); g.setFont (juce::FontOptions (10.f, juce::Font::bold));
-            const float tw = (float) juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (10.f, juce::Font::bold)), t) + 10.f, x = X (c.second), y = juce::jlimit (yTop + 3.f, yBot - 16.f, yi[(size_t) c.second] - 18.f);
-            juce::Rectangle<float> rc (x - tw * 0.5f, y, tw, 14.f); g.setColour (juce::Colour (0xcc0a0a10)); g.fillRoundedRectangle (rc, 7.f); g.setColour (peakCol.withAlpha (0.9f)); g.drawRoundedRectangle (rc, 7.f, 1.f);
+            const juce::String t = "-" + juce::String (c.first / pxDb, 1) + " dB"; g.setFont (juce::FontOptions (10.f, juce::Font::bold));
+            const float tw = (float) juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (10.f, juce::Font::bold)), t) + 12.f, x = X (c.second), y = juce::jlimit (yTop + 3.f, yBot - 16.f, yTop + c.first + 6.f);
+            juce::Rectangle<float> rc (juce::jlimit ((float) a.getX() + 2.f, (float) a.getRight() - tw - 2.f, x - tw * 0.5f), y, tw, 15.f); g.setColour (juce::Colour (0xd00a0a10)); g.fillRoundedRectangle (rc, 7.5f); g.setColour (peakCol.withAlpha (0.9f)); g.drawRoundedRectangle (rc, 7.5f, 1.f);
             g.setColour (juce::Colours::white); g.drawText (t, rc.toNearestInt(), juce::Justification::centred); }
     }
     g.restoreState();
