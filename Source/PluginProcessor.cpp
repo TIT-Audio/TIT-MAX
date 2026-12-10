@@ -104,7 +104,7 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
     float pin = 0.f; for (int c = 0; c < nc; ++c) pin = juce::jmax (pin, b.getMagnitude (c, 0, n));
     float* ptr[2] = { b.getWritePointer (0), nc > 1 ? b.getWritePointer (1) : b.getWritePointer (0) };
     float gr = 0.f, gl = 0.f, gRr = 0.f;
-    if (nc < 2) { chain.process (ptr, n); gr = gl = gRr = chain.grDb(); }
+    if (nc < 2) { chain.process (ptr, n); gr = gl = gRr = chain.takeGrPeakDb(); }
     else
     {   // los dos modos (link / independiente) comparten un fundido de ~20 ms. Solo corre el que se oye (o los dos mientras dura el fundido):
         // al volver a necesitar el otro se le precarga el historial reciente, asi no hay saltos y el consumo de CPU no se duplica.
@@ -127,9 +127,10 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
             if (needLinked && needIndep) { ptr[0][i] = mixLink * ptr[0][i] + (1.f - mixLink) * bufC[(size_t) i]; ptr[1][i] = mixLink * ptr[1][i] + (1.f - mixLink) * bufD[(size_t) i]; }
             else if (needIndep) { ptr[0][i] = bufC[(size_t) i]; ptr[1][i] = bufD[(size_t) i]; }
         }
-        const float lg = needLinked ? chain.grDb() : 0.f, ig = needIndep ? juce::jmax (chainL.grDb(), chainR.grDb()) : 0.f;
+        // GR = maximo de reduccion de todo el bloque (no el ultimo instante): los picos cortos tambien se ven
+        const float lg = needLinked ? chain.takeGrPeakDb() : 0.f, cl = needIndep ? chainL.takeGrPeakDb() : 0.f, cr = needIndep ? chainR.takeGrPeakDb() : 0.f, ig = juce::jmax (cl, cr);
         gr = mixLink > 0.5f ? lg : ig;
-        gl = mixLink * lg + (1.f - mixLink) * (needIndep ? chainL.grDb() : 0.f); gRr = mixLink * lg + (1.f - mixLink) * (needIndep ? chainR.grDb() : 0.f);
+        gl = mixLink * lg + (1.f - mixLink) * cl; gRr = mixLink * lg + (1.f - mixLink) * cr;
     }
     if (pr.dither > 0)      // dither TPDF y redondeo a 16 o 24 bits (apagado por defecto)
     {
@@ -138,6 +139,7 @@ void TitMaxProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffe
     }
     float pout = 0.f; for (int c = 0; c < nc; ++c) pout = juce::jmax (pout, b.getMagnitude (c, 0, n));
     inDb = juce::Decibels::gainToDecibels (pin, -120.f); outDb = juce::Decibels::gainToDecibels (pout, -120.f); grDb = gr; grL = gl; grR = gRr;
+    atomicMax (grAccM, gr); atomicMax (grAccL, gl); atomicMax (grAccR, gRr);   // acumulado entre dos repintados del visor
 }
 
 juce::AudioProcessorEditor* TitMaxProcessor::createEditor() { return new TitMaxEditor (*this); }

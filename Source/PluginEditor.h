@@ -77,5 +77,6 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkA;
     std::vector<std::pair<juce::Component*, juce::String>> hints;
     juce::String hintText;
+    int grRangeDb = juce::jlimit (1, 24, TitMaxProcessor::settingInt ("grRange", 24));   // maximo del visor GR (dB), guardado en los ajustes
     float smIn = -120.f, smOut = -120.f, smGr = 0.f, smGrL = 0.f, smGrR = 0.f;
 };

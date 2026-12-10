@@ -27,6 +27,8 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> grL { 0.f }, grR { 0.f }, grDb { 0.f }, inDb { -120.f }, outDb { -120.f };
+    std::atomic<float> grAccL { 0.f }, grAccR { 0.f }, grAccM { 0.f };   // maximo de GR desde la ultima lectura del visor (se leen con exchange(0))
+    static void atomicMax (std::atomic<float>& a, float v) { float o = a.load(); while (v > o && ! a.compare_exchange_weak (o, v)) {} }
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     // Ajustes globales (fondo, true peak de arranque) en un archivo de texto del usuario
     static juce::File settingsFile();

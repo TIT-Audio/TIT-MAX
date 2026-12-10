@@ -167,6 +167,9 @@ void TitMaxEditor::showSettings()
     m.addSeparator (); m.addSectionHeader (tr ("Al abrir una instancia nueva", "When opening a new instance"));
     m.addItem (3, tr ("True peak encendido", "True peak on"), true, tpOn != 0); m.addItem (4, tr ("True peak apagado", "True peak off"), true, tpOn == 0);
     const int lk = TitMaxProcessor::settingInt ("chlink", 1); m.addItem (5, tr ("Channel link encendido", "Channel link on"), true, lk != 0); m.addItem (6, tr ("Channel link apagado", "Channel link off"), true, lk == 0);
+    m.addSeparator (); m.addSectionHeader (tr ("Maximo del visor GR (solo la escala, no cambia el limitador)", "GR meter maximum (display scale only, limiter unchanged)"));
+    { const int gr0 = juce::jlimit (1, 24, TitMaxProcessor::settingInt ("grRange", 24)); const int rv[] = { 1, 2, 3, 4, 6, 9, 12, 18, 24 };
+      for (int i = 0; i < 9; ++i) m.addItem (100 + rv[i], juce::String (-rv[i]) + " dB" + (rv[i] == 24 ? tr (" (por defecto)", " (default)") : juce::String()), true, gr0 == rv[i]); }
     m.addSeparator (); m.addSectionHeader (tr ("Idioma de las ayudas y menus", "Language of help texts and menus"));
     m.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); m.addItem (8, "English", true, lang == 1);
     m.showMenuAsync ({}, [this] (int r)
@@ -176,6 +179,7 @@ void TitMaxEditor::showSettings()
         if (r == 4) TitMaxProcessor::setSettingInt ("truepeak", 0);
         if (r == 5) TitMaxProcessor::setSettingInt ("chlink", 1);
         if (r == 6) TitMaxProcessor::setSettingInt ("chlink", 0);
+        if (r >= 101 && r <= 124) { TitMaxProcessor::setSettingInt ("grRange", r - 100); grRangeDb = r - 100; repaint(); }
         if (r == 7 || r == 8) { TitMaxProcessor::setSettingInt ("lang", r - 7); hintText = {}; repaint(); }
     });
 }
@@ -189,7 +193,8 @@ void TitMaxEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v
     g.drawText (vt > -99.f || gr ? juce::String (gr ? -vt : vt, 1) : "-inf", r.removeFromTop (16), juce::Justification::centred);
     auto bar = r.withSizeKeepingCentre (26, r.getHeight()).translated (10, 0).reduced (0, 2);
     g.setColour (juce::Colour (0xff0b0b10)); g.fillRoundedRectangle (bar.toFloat(), 4.f);
-    const float lo = gr ? 0.f : -40.f, hi = gr ? 24.f : 0.f;
+    const float grRange = (float) grRangeDb;
+    const float lo = gr ? 0.f : -40.f, hi = gr ? grRange : 0.f;
     const bool dual = gr && v2 > -999.f;     // GR: dos barras (L y R) para ver el channel link
     auto fillBar = [&] (juce::Rectangle<int> b, float val)
     {
@@ -205,13 +210,13 @@ void TitMaxEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v
     g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (bar.toFloat().reduced (0.5f), 4.f, 1.f);
     // escala
     g.setFont (juce::FontOptions (10.f));
-    const float marks[] = { 0.f, -6.f, -12.f, -24.f, -40.f }, gmarks[] = { 0.f, 3.f, 6.f, 12.f, 24.f };
+    const float marks[] = { 0.f, -6.f, -12.f, -24.f, -40.f }, gmarks[] = { 0.f, grRange * 0.125f, grRange * 0.25f, grRange * 0.5f, grRange };
     for (int i = 0; i < 5; ++i)
     {
         const float m = gr ? gmarks[i] : marks[i]; const float t = (m - lo) / (hi - lo);
         const float y = gr ? (float) bar.getY() + 1 + t * (bar.getHeight() - 2) : (float) bar.getBottom() - 1 - t * (bar.getHeight() - 2);
         g.setColour (juce::Colour (0x44ffffff)); g.drawHorizontalLine ((int) y, (float) bar.getX(), (float) bar.getRight());
-        g.setColour (juce::Colours::white.withAlpha (0.75f)); g.drawText (juce::String ((int) m), bar.getX() - 28, (int) y - 6, 25, 12, juce::Justification::right);
+        g.setColour (juce::Colours::white.withAlpha (0.75f)); g.drawText (gr && grRange < 8.f ? juce::String (m, 1) : juce::String ((int) std::lround (m)), bar.getX() - 28, (int) y - 6, 25, 12, juce::Justification::right);
     }
 }
 
@@ -244,7 +249,7 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("True peak limiter", headerArea.getX() + 130, headerArea.getY() + 4, 220, headerArea.getHeight(), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (hintText.isEmpty() ? 0.55f : 0.95f)); g.setFont (juce::FontOptions (13.f));
     g.drawFittedText (hintText.isEmpty() ? tr ("Pasa el raton por un control para ver que hace.", "Hover over a control to see what it does.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
-    smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grDb.load(), smGr - 0.8f); smGrL = juce::jmax (proc.grL.load(), smGrL - 0.8f); smGrR = juce::jmax (proc.grR.load(), smGrR - 0.8f);
+    smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grAccM.exchange (0.f), smGr - 0.8f); smGrL = juce::jmax (proc.grAccL.exchange (0.f), smGrL - 0.8f); smGrR = juce::jmax (proc.grAccR.exchange (0.f), smGrR - 0.8f);
     auto m = meterArea.reduced (8, 4); m.removeFromTop (18); const int w = m.getWidth() / 3;
     drawMeter (g, m.removeFromLeft (w), smIn, false, kBlue, "IN");
     drawMeter (g, m.removeFromLeft (w), smGrL, true, kPink, "GR", smGrR);

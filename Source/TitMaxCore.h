@@ -221,6 +221,8 @@ public:
     }
     int latency() const{ return lat; }
     float grDb() const{ return a.lastGainReductionDb()+b.lastGainReductionDb(); }
+    // maxima reduccion (dB) de cualquier muestra desde la ultima llamada: el visor GR no se pierde los picos cortos que se oyen en Delta
+    float takeGrPeakDb(){ const float v=grPk; grPk=0.f; return v; }
     void reset(){ a.reset(); b.reset(); for(auto&d:dl) std::fill(d.begin(),d.end(),0.f); wp=0; up.reset(); }
     void process(float** x,int n){
         for(int i=0;i<n;++i){
@@ -230,6 +232,7 @@ public:
             wp=(wp+1)%(int)dl[0].size();
             float* ptr[2]={&s[0],&s[1]};
             a.process(ptr,1); b.process(ptr,1);
+            grPk=std::max(grPk,a.lastGainReductionDb()+b.lastGainReductionDb());
             for(int c=0;c<nch;++c){
                 float dry=dl[(size_t)c][(size_t)wp];   // senal retrasada lat muestras
                 float y=s[c];
@@ -250,7 +253,7 @@ private:
             float r=std::max(R(d),1e-6f), u=U; const float m=3.7f;
             float G=u-std::pow(std::pow(u,-m)+std::pow(r,-m),-1.f/m);
             return std::pow(10.f,G/20.f);} } up;
-    Params p; Limiter a,b; double fs=48000; int nch=2,lat=0,wp=0; float gIn=1.f; std::vector<std::vector<float>> dl;
+    float grPk=0.f; Params p; Limiter a,b; double fs=48000; int nch=2,lat=0,wp=0; float gIn=1.f; std::vector<std::vector<float>> dl;
 };
 
 } // namespace titmax
