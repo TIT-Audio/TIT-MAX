@@ -206,13 +206,15 @@ private:
 
 // Cadena completa: ganancia + ascendente -> limitador A (estilo) -> limitador B (red de seguridad de pico real,
 // 0,5 ms) para que la salida no pase nunca del techo, ni entre muestras. 1:1 y Delta se resuelven aqui.
+// margen interno de la etapa B respecto al techo: asi el pico verdadero (medido con interpolacion 16x) tampoco lo pasa, ni con oversampling 4x
+static constexpr float kSafetyMarginDb = 0.05f;
 class Chain {
 public:
     void prepare(double sr,int ch){ fs=sr; nch=ch; b.maxLookMs=1.0f; set(p); a.prepare(sr,ch); b.prepare(sr,ch); reset(); }
     void set(const Params& np){
         p=np; Params pa=np; pa.gainDb=0; pa.upward=0; pa.unity=false; pa.delta=false;
         Params pb=pa; pb.style=Aggressive; pb.lookMs=1.0f; pb.osFactor=16; pb.truePeak=np.truePeak; pb.attackMs=0; pb.autoRelease=true;
-        pb.cw=1.f; pb.ctf=8.f; pb.cts=8.f; pb.cas=1.f; pb.ceilingDb=np.ceilingDb-0.015f;
+        pb.cw=1.f; pb.ctf=8.f; pb.cts=8.f; pb.cas=1.f; pb.ceilingDb=np.ceilingDb-kSafetyMarginDb;
         a.setParams(pa); b.setParams(pb);
         gIn=std::pow(10.f,np.gainDb/20.f);
         lat=a.latency()+b.latency();
