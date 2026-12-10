@@ -72,6 +72,9 @@ private:
     void loadBackground();
     // ---- interfaz moderna (pantalla grande con el nivel, GR encima y medidores a la derecha) ----
     bool modern = false; juce::Colour waveCol { 0xff3aa0ff }, peakCol { 0xffff2fb0 }, barsCol { 0xff3aa0ff };
+    // colores personalizables: 0 ondas, 1 picos, 2 barra GR, 3 medidor IN, 4 medidor OUT (cSet = elegido a mano; si no, el de por defecto)
+    bool cSet[5] = { false, false, false, false, false }; juce::Colour cVal[5];
+    juce::Colour defCol (int k) const; juce::Colour colOf (int k) const; void loadColours(); void setColour (int k, juce::Colour c); void resetColour (int k);
     int waveAlpha = 70, dispMode = 0, dispRange = 36; juce::Rectangle<int> dispArea;
     void applyUiMode(); void layoutModern (juce::Rectangle<int> r); void paintModern (juce::Graphics&); void drawDisplay (juce::Graphics&, juce::Rectangle<int>);
     void showSettings();

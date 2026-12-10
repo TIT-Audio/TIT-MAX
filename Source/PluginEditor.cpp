@@ -39,9 +39,7 @@ TitMaxEditor::TitMaxEditor (TitMaxProcessor& p) : AudioProcessorEditor (p), proc
     laf.setColour (juce::TextButton::buttonColourId, juce::Colour (0xcc101014)); laf.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     setLookAndFeel (&laf);
     modern = TitMaxProcessor::settingInt ("ui", 1) == 1;
-    waveCol = juce::Colour ((juce::uint32) TitMaxProcessor::settingInt ("mWave", (int) 0xff3aa0ff)).withAlpha ((juce::uint8) 255);
-    peakCol = juce::Colour ((juce::uint32) TitMaxProcessor::settingInt ("mPeak", (int) 0xffff2fb0)).withAlpha ((juce::uint8) 255);
-    barsCol = juce::Colour ((juce::uint32) TitMaxProcessor::settingInt ("mBars", (int) 0xff3aa0ff)).withAlpha ((juce::uint8) 255);
+    loadColours();
     waveAlpha = juce::jlimit (5, 100, TitMaxProcessor::settingInt ("mAlpha", 70)); dispMode = juce::jlimit (0, 3, TitMaxProcessor::settingInt ("mDisp", 0)); dispRange = juce::jlimit (12, 48, TitMaxProcessor::settingInt ("mRange", 36));
     setResizable (true, true); setResizeLimits (880, 560, 1500, 900); setSize (modern ? 1000 : 900, modern ? 640 : 580);
     addKnob (gain, "gain", "GAIN", " dB", 1, "GAIN: sube el nivel que entra al limitador. Cuanto mas subes, mas limita y mas fuerte suena.");
@@ -186,6 +184,27 @@ void TitMaxEditor::loadBackground()
     repaint();
 }
 
+static const char* kColKey[5] = { "cWave", "cPeak", "cGr", "cIn", "cOut" }, *kColLegacy[5] = { "mWave", "mPeak", nullptr, nullptr, "mBars" };
+
+juce::Colour TitMaxEditor::defCol (int k) const   // lo que habia hasta ahora
+{
+    switch (k) { case 0: return juce::Colour (0xff3aa0ff); case 1: return juce::Colour (0xffff2fb0);
+                 case 2: return modern ? colOf (1) : kPink; case 3: return kBlue; default: return modern ? juce::Colour (0xff3aa0ff) : juce::Colours::white; }
+}
+juce::Colour TitMaxEditor::colOf (int k) const { return cSet[k] ? cVal[k] : defCol (k); }
+void TitMaxEditor::loadColours()
+{
+    for (int k = 0; k < 5; ++k)
+    {
+        int v = TitMaxProcessor::settingInt (kColKey[k], 0);                       // 0 = sin tocar, 1 = "Default" elegido
+        if (v == 0 && kColLegacy[k] != nullptr) v = TitMaxProcessor::settingInt (kColLegacy[k], 0);   // ajustes de la version anterior
+        cSet[k] = (v != 0 && v != 1); if (cSet[k]) cVal[k] = juce::Colour ((juce::uint32) v).withAlpha ((juce::uint8) 255);
+    }
+    waveCol = colOf (0); peakCol = colOf (1); barsCol = colOf (4);
+}
+void TitMaxEditor::setColour (int k, juce::Colour c) { cSet[k] = true; cVal[k] = c.withAlpha ((juce::uint8) 255); TitMaxProcessor::setSettingInt (kColKey[k], (int) cVal[k].getARGB()); waveCol = colOf (0); peakCol = colOf (1); barsCol = colOf (4); repaint(); }
+void TitMaxEditor::resetColour (int k) { cSet[k] = false; TitMaxProcessor::setSettingInt (kColKey[k], 1); waveCol = colOf (0); peakCol = colOf (1); barsCol = colOf (4); repaint(); }
+
 void TitMaxEditor::showSettings()
 {
     juce::PopupMenu m;
@@ -197,15 +216,15 @@ void TitMaxEditor::showSettings()
         s.addItem (1, tr ("v1 (clasico)", "v1 (classic)"), true, v == 1); s.addItem (2, tr ("v2 (neon)", "v2 (neon)"), true, v == 2);
         m.addSubMenu (tr ("Fondo", "Background"), s); }
     {   static const struct { const char* n; juce::uint32 c; } cols[] = { { "Azul", 0xff3aa0ff }, { "Cian", 0xff22d3ee }, { "Verde", 0xff3ddc84 }, { "Amarillo", 0xffffd23f }, { "Naranja", 0xffff8c2a }, { "Rojo", 0xffff4d4d }, { "Rosa", 0xffff2fb0 }, { "Blanco", 0xffe8e8e8 } };
-        const char* hd[3][2] = { { "Ondas", "Waveform" }, { "Picos", "Peaks" }, { "Barritas", "Bars" } };
-        const juce::Colour cur[3] = { waveCol, peakCol, barsCol };
-        juce::PopupMenu col;   // Colores y opacidad (interfaz moderna)
-        for (int k = 0; k < 3; ++k) { juce::PopupMenu s;
-            for (int i = 0; i < 8; ++i) s.addColouredItem (210 + k * 20 + i, cols[i].n, juce::Colour (cols[i].c), true, cur[k].getARGB() == juce::Colour (cols[i].c).getARGB());
-            s.addItem (218 + k * 20, tr ("Otro color...", "Other colour...")); col.addSubMenu (tr (hd[k][0], hd[k][1]), s); }
+        const char* hd[5][2] = { { "Ondas", "Waveform" }, { "Picos", "Peaks" }, { "Barra de reduccion (GR)", "GR bar" }, { "Medidor IN", "IN meter" }, { "Medidor OUT", "OUT meter" } };
+        juce::PopupMenu col;   // Colores y opacidad (ambas interfaces)
+        for (int k = 0; k < 5; ++k) { juce::PopupMenu s;
+            s.addItem (500 + k * 20 + 9, "Default", true, ! cSet[k]);
+            for (int i = 0; i < 8; ++i) s.addColouredItem (500 + k * 20 + i, cols[i].n, juce::Colour (cols[i].c), true, cSet[k] && cVal[k].getARGB() == juce::Colour (cols[i].c).getARGB());
+            s.addItem (500 + k * 20 + 8, tr ("Otro color...", "Other colour...")); col.addSubMenu (tr (hd[k][0], hd[k][1]), s); }
         { juce::PopupMenu s; for (int i = 0; i < 5; ++i) { static const int pc[5] = { 25, 40, 55, 70, 100 }; s.addItem (300 + i, juce::String (pc[i]) + " %" + (pc[i] == 70 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, waveAlpha == pc[i]); }
           s.addItem (305, tr ("Ajustar con deslizador...", "Adjust with slider...")); col.addSubMenu (tr ("Opacidad de las ondas", "Wave opacity"), s); }
-        m.addSubMenu (tr ("Colores y opacidad (moderna)", "Colours and opacity (modern)"), col);
+        m.addSubMenu (tr ("Colores y opacidad", "Colours and opacity"), col);
         juce::PopupMenu dp;   // Pantalla (moderna)
         { juce::PopupMenu s; s.addItem (310, tr ("Rapida (5 s)", "Fast (5 s)"), true, dispMode == 0); s.addItem (311, tr ("Lenta (10 s)", "Slow (10 s)"), true, dispMode == 1); s.addItem (312, tr ("Larga (20 s)", "Long (20 s)"), true, dispMode == 2); s.addItem (313, tr ("Sin ondas", "No waveform"), true, dispMode == 3); dp.addSubMenu (tr ("Velocidad", "Speed"), s); }
         { juce::PopupMenu s; for (int i = 0; i < 4; ++i) { static const int rg[4] = { 12, 24, 36, 48 }; s.addItem (320 + i, juce::String (rg[i]) + " dB", true, dispRange == rg[i]); } dp.addSubMenu (tr ("Rango", "Range"), s); }
@@ -236,15 +255,16 @@ void TitMaxEditor::showSettings()
         if (r == 6) TitMaxProcessor::setSettingInt ("chlink", 0);
         if (r >= 101 && r <= 124) { TitMaxProcessor::setSettingInt ("grRange", r - 100); grRangeDb = r - 100; repaint(); }
         if (r == 200 || r == 201) { modern = (r == 201); TitMaxProcessor::setSettingInt ("ui", modern ? 1 : 0); applyUiMode(); if (modern && getWidth() < 960) setSize (1000, 640); else if (! modern && getWidth() > 960) setSize (900, 580); resized(); repaint(); }
-        if (r >= 210 && r < 278)
+        if (r >= 500 && r < 600)
         {
             static const juce::uint32 pal[8] = { 0xff3aa0ff, 0xff22d3ee, 0xff3ddc84, 0xffffd23f, 0xffff8c2a, 0xffff4d4d, 0xffff2fb0, 0xffe8e8e8 };
-            const int k = (r - 210) / 20, i = (r - 210) % 20; const char* key[3] = { "mWave", "mPeak", "mBars" }; juce::Colour* tgt[3] = { &waveCol, &peakCol, &barsCol };
-            if (i < 8) { *tgt[k] = juce::Colour (pal[i]); TitMaxProcessor::setSettingInt (key[k], (int) tgt[k]->getARGB()); repaint(); }
-            else if (i == 8)
+            const int k = (r - 500) / 20, i = (r - 500) % 20;
+            if (k < 5 && i < 8) setColour (k, juce::Colour (pal[i]));
+            else if (k < 5 && i == 9) resetColour (k);
+            else if (k < 5 && i == 8)
             {
                 juce::Component::SafePointer<TitMaxEditor> sp (this);
-                auto box = std::make_unique<TitColourBox> (*tgt[k], [sp, k] (juce::Colour c) { if (sp == nullptr) return; const char* ky[3] = { "mWave", "mPeak", "mBars" }; juce::Colour* t[3] = { &sp->waveCol, &sp->peakCol, &sp->barsCol }; *t[k] = c; TitMaxProcessor::setSettingInt (ky[k], (int) c.getARGB()); sp->repaint(); });
+                auto box = std::make_unique<TitColourBox> (colOf (k), [sp, k] (juce::Colour c) { if (sp != nullptr) sp->setColour (k, c); });
                 juce::CallOutBox::launchAsynchronously (std::move (box), settings.getScreenBounds(), nullptr);
             }
         }
@@ -336,9 +356,9 @@ void TitMaxEditor::paint (juce::Graphics& g)
     g.drawFittedText (hintText.isEmpty() ? tr ("Pasa el raton por un control para ver que hace.", "Hover over a control to see what it does.") : hintText, hintArea.reduced (12, 2), juce::Justification::centredLeft, 2);
     smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grAccM.exchange (0.f), smGr - 0.8f); smGrL = juce::jmax (proc.grAccL.exchange (0.f), smGrL - 0.8f); smGrR = juce::jmax (proc.grAccR.exchange (0.f), smGrR - 0.8f);
     auto m = meterArea.reduced (8, 4); m.removeFromTop (18); const int w = m.getWidth() / 3;
-    drawMeter (g, m.removeFromLeft (w), smIn, false, kBlue, "IN");
-    drawMeter (g, m.removeFromLeft (w), smGrL, true, kPink, "GR", smGrR);
-    drawMeter (g, m, smOut, false, juce::Colours::white, "OUT");
+    drawMeter (g, m.removeFromLeft (w), smIn, false, colOf (3), "IN");
+    drawMeter (g, m.removeFromLeft (w), smGrL, true, colOf (2), "GR", smGrR);
+    drawMeter (g, m, smOut, false, colOf (4), "OUT");
 }
 
 void TitMaxEditor::resized()
@@ -423,8 +443,8 @@ void TitMaxEditor::paintModern (juce::Graphics& g)
     drawDisplay (g, dispArea);
     smIn = juce::jmax (proc.inDb.load(), smIn - 1.2f); smOut = juce::jmax (proc.outDb.load(), smOut - 1.2f); smGr = juce::jmax (proc.grAccM.exchange (0.f), smGr - 0.8f); smGrL = juce::jmax (proc.grAccL.exchange (0.f), smGrL - 0.8f); smGrR = juce::jmax (proc.grAccR.exchange (0.f), smGrR - 0.8f);
     auto m = meterArea.reduced (8, 4); m.removeFromTop (6); const int w = m.getWidth() / 2;
-    drawMeter (g, m.removeFromLeft (w), smGrL, true, peakCol, "GR", smGrR);
-    drawMeter (g, m, smOut, false, barsCol, "OUT");
+    drawMeter (g, m.removeFromLeft (w), smGrL, true, colOf (2), "GR", smGrR);
+    drawMeter (g, m, smOut, false, colOf (4), "OUT");
 }
 
 void TitMaxEditor::drawDisplay (juce::Graphics& g, juce::Rectangle<int> area)
