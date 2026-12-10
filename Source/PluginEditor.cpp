@@ -298,7 +298,12 @@ void TitMaxEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v
 void TitMaxEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colours::black);
-    if (bg.isValid()) g.drawImage (bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit | juce::RectanglePlacement::doNotResize);
+    if (bg.isValid())
+    {   // cubre toda la ventana sin deformar: se recorta lo que sobra, centrado
+        const int W = getWidth(), H = getHeight(), iw = bg.getWidth(), ih = bg.getHeight();
+        const double sc = juce::jmax ((double) W / iw, (double) H / ih); const int sw = juce::jmin (iw, (int) std::ceil (W / sc)), sh = juce::jmin (ih, (int) std::ceil (H / sc));
+        g.drawImage (bg, 0, 0, W, H, (iw - sw) / 2, (ih - sh) / 2, sw, sh);
+    }
     g.setColour (juce::Colour (0x00000000)); g.fillAll();
     if (modern) { paintModern (g); return; }
     auto box = [&] (juce::Rectangle<int> r, const char* title)
