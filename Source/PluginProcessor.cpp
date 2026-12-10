@@ -15,7 +15,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitMaxProcessor::layout()
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autorel", 1 }, "Auto release", false));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "upward", 1 }, "Upward", NormalisableRange<float> (0.f, 10.f, 0.01f), 0.f));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "tp", 1 }, "True peak", TitMaxProcessor::settingInt ("truepeak", 1) != 0));
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "Off", "2x", "4x", "8x", "16x" }, juce::jlimit (0, 4, TitMaxProcessor::settingInt ("defOs", 2))));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "unity", 1 }, "1:1", false));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta", false));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Channel link", TitMaxProcessor::settingInt ("chlink", 1) != 0));

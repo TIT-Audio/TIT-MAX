@@ -220,6 +220,9 @@ void TitMaxEditor::showSettings()
         juce::PopupMenu c; const int cur = TitMaxProcessor::settingInt ("defCeil", 0);
         for (int i = 0; i < 8; ++i) { static const int cv[8] = { 0, -10, -30, -50, -100, -200, -300, -600 }; c.addItem (400 + i, juce::String (cv[i] / 100.0, 1) + " dB" + (cv[i] == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, cur == cv[i]); }
         s.addSubMenu (tr ("Ceiling", "Ceiling"), c);
+        juce::PopupMenu o; const int curOs = TitMaxProcessor::settingInt ("defOs", 2); static const char* osn[5] = { "Off", "2x", "4x", "8x", "16x" };
+        for (int i = 0; i < 5; ++i) o.addItem (410 + i, juce::String (osn[i]) + (i == 2 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, curOs == i);
+        s.addSubMenu (tr ("Oversampling", "Oversampling"), o);
         m.addSubMenu (tr ("Al abrir una instancia nueva", "When opening a new instance"), s); }
     {   juce::PopupMenu s;   // Idioma
         s.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); s.addItem (8, "English", true, lang == 1);
@@ -254,6 +257,7 @@ void TitMaxEditor::showSettings()
         }
         if (r >= 310 && r < 314) { dispMode = r - 310; TitMaxProcessor::setSettingInt ("mDisp", dispMode); repaint(); }
         if (r >= 400 && r < 408) { static const int cv[8] = { 0, -10, -30, -50, -100, -200, -300, -600 }; TitMaxProcessor::setSettingInt ("defCeil", cv[r - 400]); }
+        if (r >= 410 && r < 415) TitMaxProcessor::setSettingInt ("defOs", r - 410);
         if (r >= 320 && r < 324) { static const int rg[4] = { 12, 24, 36, 48 }; dispRange = rg[r - 320]; TitMaxProcessor::setSettingInt ("mRange", dispRange); repaint(); }
         if (r == 7 || r == 8) { TitMaxProcessor::setSettingInt ("lang", r - 7); hintText = {}; repaint(); }
     });
