@@ -190,33 +190,40 @@ void TitMaxEditor::showSettings()
 {
     juce::PopupMenu m;
     const int v = TitMaxProcessor::settingInt ("background", 1), tpOn = TitMaxProcessor::settingInt ("truepeak", 1), lang = TitMaxProcessor::settingInt ("lang", 0);
-    m.addSectionHeader (tr ("Fondo", "Background"));
-    m.addItem (1, tr ("v1 (clasico)", "v1 (classic)"), true, v == 1); m.addItem (2, tr ("v2 (neon)", "v2 (neon)"), true, v == 2);
-    m.addSeparator (); m.addSectionHeader (tr ("Al abrir una instancia nueva", "When opening a new instance"));
-    m.addItem (3, tr ("True peak encendido", "True peak on"), true, tpOn != 0); m.addItem (4, tr ("True peak apagado", "True peak off"), true, tpOn == 0);
-    const int lk = TitMaxProcessor::settingInt ("chlink", 1); m.addItem (5, tr ("Channel link encendido", "Channel link on"), true, lk != 0); m.addItem (6, tr ("Channel link apagado", "Channel link off"), true, lk == 0);
-    m.addSeparator (); m.addSectionHeader (tr ("Maximo del visor GR (solo la escala, no cambia el limitador)", "GR meter maximum (display scale only, limiter unchanged)"));
-    { const int gr0 = juce::jlimit (1, 24, TitMaxProcessor::settingInt ("grRange", 24)); const int rv[] = { 1, 2, 3, 4, 6, 9, 12, 18, 24 };
-      for (int i = 0; i < 9; ++i) m.addItem (100 + rv[i], juce::String (-rv[i]) + " dB" + (rv[i] == 24 ? tr (" (por defecto)", " (default)") : juce::String()), true, gr0 == rv[i]); }
-    m.addSeparator (); m.addSectionHeader (tr ("Interfaz", "Interface"));
-    m.addItem (200, tr ("Clasica", "Classic"), true, ! modern); m.addItem (201, tr ("Moderna (pantalla de ondas)", "Modern (waveform display)"), true, modern);
+    {   juce::PopupMenu s;   // Interfaz
+        s.addItem (200, tr ("Clasica", "Classic"), true, ! modern); s.addItem (201, tr ("Moderna (pantalla de ondas)", "Modern (waveform display)"), true, modern);
+        m.addSubMenu (tr ("Interfaz", "Interface"), s); }
+    {   juce::PopupMenu s;   // Fondo
+        s.addItem (1, tr ("v1 (clasico)", "v1 (classic)"), true, v == 1); s.addItem (2, tr ("v2 (neon)", "v2 (neon)"), true, v == 2);
+        m.addSubMenu (tr ("Fondo", "Background"), s); }
     {   static const struct { const char* n; juce::uint32 c; } cols[] = { { "Azul", 0xff3aa0ff }, { "Cian", 0xff22d3ee }, { "Verde", 0xff3ddc84 }, { "Amarillo", 0xffffd23f }, { "Naranja", 0xffff8c2a }, { "Rojo", 0xffff4d4d }, { "Rosa", 0xffff2fb0 }, { "Blanco", 0xffe8e8e8 } };
-        const char* hd[3] = { "Color de las ondas (interfaz moderna)", "Color de los picos (interfaz moderna)", "Color de las barritas (interfaz moderna)" };
+        const char* hd[3][2] = { { "Ondas", "Waveform" }, { "Picos", "Peaks" }, { "Barritas", "Bars" } };
         const juce::Colour cur[3] = { waveCol, peakCol, barsCol };
-        for (int k = 0; k < 3; ++k) { m.addSeparator(); m.addSectionHeader (tr (hd[k], hd[k]));
-            for (int i = 0; i < 8; ++i) m.addColouredItem (210 + k * 20 + i, cols[i].n, juce::Colour (cols[i].c), true, cur[k].getARGB() == juce::Colour (cols[i].c).getARGB());
-            m.addItem (218 + k * 20, tr ("Otro color...", "Other colour...")); }
-        m.addSeparator (); m.addSectionHeader (tr ("Opacidad de las ondas (interfaz moderna)", "Wave opacity (modern interface)"));
-        for (int i = 0; i < 5; ++i) { static const int pc[5] = { 25, 40, 55, 70, 100 }; m.addItem (300 + i, juce::String (pc[i]) + " %" + (pc[i] == 70 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, waveAlpha == pc[i]); }
-        m.addItem (305, tr ("Ajustar con deslizador...", "Adjust with slider..."));
-        m.addSeparator (); m.addSectionHeader (tr ("Pantalla: velocidad y rango", "Display: speed and range"));
-        m.addItem (310, tr ("Rapida (5 s)", "Fast (5 s)"), true, dispMode == 0); m.addItem (311, tr ("Lenta (10 s)", "Slow (10 s)"), true, dispMode == 1); m.addItem (312, tr ("Larga (20 s)", "Long (20 s)"), true, dispMode == 2); m.addItem (313, tr ("Sin ondas", "No waveform"), true, dispMode == 3);
-        for (int i = 0; i < 4; ++i) { static const int rg[4] = { 12, 24, 36, 48 }; m.addItem (320 + i, tr ("Rango ", "Range ") + juce::String (rg[i]) + " dB", true, dispRange == rg[i]); } }
-    {   m.addSeparator (); m.addSectionHeader (tr ("Ceiling al arrancar (instancias nuevas)", "Ceiling on startup (new instances)"));
-        const int cur = TitMaxProcessor::settingInt ("defCeil", 0);
-        for (int i = 0; i < 8; ++i) { static const int cv[8] = { 0, -10, -30, -50, -100, -200, -300, -600 }; m.addItem (400 + i, juce::String (cv[i] / 100.0, 1) + " dB" + (cv[i] == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, cur == cv[i]); } }
-    m.addSeparator (); m.addSectionHeader (tr ("Idioma de las ayudas y menus", "Language of help texts and menus"));
-    m.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); m.addItem (8, "English", true, lang == 1);
+        juce::PopupMenu col;   // Colores y opacidad (interfaz moderna)
+        for (int k = 0; k < 3; ++k) { juce::PopupMenu s;
+            for (int i = 0; i < 8; ++i) s.addColouredItem (210 + k * 20 + i, cols[i].n, juce::Colour (cols[i].c), true, cur[k].getARGB() == juce::Colour (cols[i].c).getARGB());
+            s.addItem (218 + k * 20, tr ("Otro color...", "Other colour...")); col.addSubMenu (tr (hd[k][0], hd[k][1]), s); }
+        { juce::PopupMenu s; for (int i = 0; i < 5; ++i) { static const int pc[5] = { 25, 40, 55, 70, 100 }; s.addItem (300 + i, juce::String (pc[i]) + " %" + (pc[i] == 70 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, waveAlpha == pc[i]); }
+          s.addItem (305, tr ("Ajustar con deslizador...", "Adjust with slider...")); col.addSubMenu (tr ("Opacidad de las ondas", "Wave opacity"), s); }
+        m.addSubMenu (tr ("Colores y opacidad (moderna)", "Colours and opacity (modern)"), col);
+        juce::PopupMenu dp;   // Pantalla (moderna)
+        { juce::PopupMenu s; s.addItem (310, tr ("Rapida (5 s)", "Fast (5 s)"), true, dispMode == 0); s.addItem (311, tr ("Lenta (10 s)", "Slow (10 s)"), true, dispMode == 1); s.addItem (312, tr ("Larga (20 s)", "Long (20 s)"), true, dispMode == 2); s.addItem (313, tr ("Sin ondas", "No waveform"), true, dispMode == 3); dp.addSubMenu (tr ("Velocidad", "Speed"), s); }
+        { juce::PopupMenu s; for (int i = 0; i < 4; ++i) { static const int rg[4] = { 12, 24, 36, 48 }; s.addItem (320 + i, juce::String (rg[i]) + " dB", true, dispRange == rg[i]); } dp.addSubMenu (tr ("Rango", "Range"), s); }
+        m.addSubMenu (tr ("Pantalla de ondas (moderna)", "Waveform display (modern)"), dp); }
+    {   juce::PopupMenu s;   // Visor GR clasico
+        const int gr0 = juce::jlimit (1, 24, TitMaxProcessor::settingInt ("grRange", 24)); const int rv[] = { 1, 2, 3, 4, 6, 9, 12, 18, 24 };
+        for (int i = 0; i < 9; ++i) s.addItem (100 + rv[i], juce::String (-rv[i]) + " dB" + (rv[i] == 24 ? tr (" (por defecto)", " (default)") : juce::String()), true, gr0 == rv[i]);
+        m.addSubMenu (tr ("Maximo del visor GR (solo escala)", "GR meter maximum (scale only)"), s); }
+    {   juce::PopupMenu s;   // Arranque
+        s.addItem (3, tr ("True peak encendido", "True peak on"), true, tpOn != 0); s.addItem (4, tr ("True peak apagado", "True peak off"), true, tpOn == 0);
+        const int lk = TitMaxProcessor::settingInt ("chlink", 1); s.addItem (5, tr ("Channel link encendido", "Channel link on"), true, lk != 0); s.addItem (6, tr ("Channel link apagado", "Channel link off"), true, lk == 0);
+        juce::PopupMenu c; const int cur = TitMaxProcessor::settingInt ("defCeil", 0);
+        for (int i = 0; i < 8; ++i) { static const int cv[8] = { 0, -10, -30, -50, -100, -200, -300, -600 }; c.addItem (400 + i, juce::String (cv[i] / 100.0, 1) + " dB" + (cv[i] == 0 ? tr ("  (por defecto)", "  (default)") : juce::String()), true, cur == cv[i]); }
+        s.addSubMenu (tr ("Ceiling", "Ceiling"), c);
+        m.addSubMenu (tr ("Al abrir una instancia nueva", "When opening a new instance"), s); }
+    {   juce::PopupMenu s;   // Idioma
+        s.addItem (7, juce::String::fromUTF8 ("Espa\xC3\xB1ol"), true, lang == 0); s.addItem (8, "English", true, lang == 1);
+        m.addSubMenu (tr ("Idioma", "Language"), s); }
     m.showMenuAsync ({}, [this] (int r)
     {
         if (r == 1 || r == 2) { TitMaxProcessor::setSettingInt ("background", r); loadBackground(); }
