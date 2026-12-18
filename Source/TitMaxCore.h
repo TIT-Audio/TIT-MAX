@@ -45,7 +45,7 @@ struct Params {
 class TruePeak {
 public:
     void prepare(int N_) {
-        N = std::max(1, N_); taps = 24; // semitaps por lado
+        N = std::max(1, N_); taps = 64; // semitaps por lado (con 24 se subestimaban los picos entre muestras de señales muy brillantes)
         phase.assign((size_t)N, std::vector<float>(2*taps, 0.f));
         for (int p=0;p<N;++p) for(int k=-taps+1;k<=taps;++k){
             double x = k - (double)p/N; double s = (std::abs(x)<1e-9)?1.0:std::sin(3.14159265358979323846*x)/(3.14159265358979323846*x);
@@ -71,7 +71,7 @@ public:
         }
     }
     int latency() const { return taps; }
-    int N=1, taps=24; std::vector<std::vector<float>> phase; std::vector<float> hist; int pos=0;
+    int N=1, taps=64; std::vector<std::vector<float>> phase; std::vector<float> hist; int pos=0;
 };
 
 class Limiter {
